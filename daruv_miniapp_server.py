@@ -2,7 +2,7 @@
 daruv 💕 — Telegram Mini App сервер (1 файл, только стандартная библиотека).
 
 Вкладки: Команды · Чаты · Профиль (стиль логотипа Daruv), оплата Stars и админ-панель.
-API читает ту же SQLite-базу, что и бот (daruv_bot.db), и проверяет подпись Telegram initData.
+API читает ту же SQLite-базу, что и бот (daruv.db), и проверяет подпись Telegram initData.
 Нужен BOT_TOKEN в переменных окружения (тот же, что у бота). Порт: PORT (по умолчанию 3000).
 """
 
@@ -22,7 +22,6 @@ import sqlite3
 import sys
 import threading
 import time
-from contextlib import suppress
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlencode, urlparse
@@ -33,38 +32,27 @@ PORT: int = int(os.getenv("PORT", "3000"))
 BOT_TOKEN: str = os.getenv("BOT_TOKEN", "").strip()
 BOT_USERNAME: str = os.getenv("BOT_USERNAME", "daruv_bot").strip().lstrip("@")
 MINIAPP_URL: str = os.getenv("MINIAPP_URL", os.getenv("PUBLIC_BASE_URL", "")).strip()
-_DATA_DIR = os.getenv("DATA_DIR", "").strip()
-_DB_CONFIGURED = os.getenv("DB_PATH", "").strip()
-DB_PATH: str = os.path.abspath(
-    _DB_CONFIGURED or (os.path.join(_DATA_DIR, "daruv.db") if _DATA_DIR else "daruv.db")
-)
-os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+DB_PATH: str = os.getenv("DB_PATH", "daruv.db")
+BACKUP_DIR: str = os.getenv("BACKUP_DIR", os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "backups"))
 
-
-def migrate_legacy_database() -> None:
-    """Переносит прежнюю daruv_bot.db в daruv.db, не затирая существующую базу."""
-    legacy_path = os.path.join(os.path.dirname(DB_PATH), "daruv_bot.db")
-    if os.path.abspath(legacy_path) == DB_PATH or os.path.exists(DB_PATH) or not os.path.isfile(legacy_path):
+def migrate_legacy_database_file() -> None:
+    legacy_path = os.getenv("LEGACY_DB_PATH", "daruv_bot.db")
+    if os.path.abspath(DB_PATH) == os.path.abspath(legacy_path):
         return
-    source = target = None
+    if os.path.exists(DB_PATH) or not os.path.isfile(legacy_path):
+        return
+    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
+    source = sqlite3.connect(legacy_path, timeout=30)
+    target = sqlite3.connect(DB_PATH, timeout=30)
     try:
-        source = sqlite3.connect(legacy_path, timeout=30)
-        target = sqlite3.connect(DB_PATH, timeout=30)
         source.backup(target)
-        print(f"[Daruv Mini App] Старая база перенесена: {legacy_path} -> {DB_PATH}")
-    except Exception:
-        with suppress(Exception):
-            if os.path.exists(DB_PATH):
-                os.remove(DB_PATH)
-        raise
+        target.commit()
+        logging.getLogger("daruv_miniapp").info("Старая база перенесена: %s -> %s", legacy_path, DB_PATH)
     finally:
-        if target is not None:
-            target.close()
-        if source is not None:
-            source.close()
+        target.close()
+        source.close()
 
-
-migrate_legacy_database()
+migrate_legacy_database_file()
 ADMIN_ID: int = 8716189150
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | daruv_miniapp | %(message)s")
@@ -273,7 +261,7 @@ html.lite *{transition-duration:.01s!important}
   <button data-t="me"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Профиль</button>
 </div>
 <div class="view" id="view"><div class="vh glass"><button class="back" id="back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button><div id="vav"></div><div><b id="vn"></b><span id="vs"></span></div></div><div class="msgs" id="msgs"></div></div>
-<div class="view" id="adm"><div class="vh glass"><button class="back" id="aback"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button><div><b>Админ-панель</b><span>пользователи и подписки</span></div></div><div class="body"><div class="sb glass" id="atheme" style="margin-top:0;margin-bottom:12px"></div><div class="sb glass" id="amusic" style="margin-top:0;margin-bottom:12px"></div><input type="file" class="file" id="mfile" accept="audio/*,.mp3,.m4a,.ogg,.wav"><div class="stats" id="astats"></div><div style="height:12px"></div><input class="inp" id="aq" placeholder="ID, @username или имя" autocomplete="off"><div id="alist"></div></div></div>
+<div class="view" id="adm"><div class="vh glass"><button class="back" id="aback"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button><div><b>Админ-панель</b><span>пользователи и подписки</span></div></div><div class="body"><div class="sb glass" id="atheme" style="margin-top:0;margin-bottom:12px"></div><div class="sb glass" id="amusic" style="margin-top:0;margin-bottom:12px"></div><input type="file" class="file" id="mfile" accept="audio/*,.mp3,.m4a,.ogg,.wav"><div class="stats" id="astats"></div><div class="sb glass" style="margin-top:12px"><div class="sbt"><b style="font-size:16px">▧ Резервные копии</b><span class="pill on">каждые 24 часа</span></div><div class="mut" style="margin-top:7px">База пользователей, подписок, балансов и настроек. Файлы хранятся на сервере; без автоматических сообщений.</div><button class="btn sm ghost w" style="margin-top:12px" data-backups="1">Открыть архив</button><div id="abackuplist" class="hidden" style="margin-top:12px"></div></div><div style="height:12px"></div><input class="inp" id="aq" placeholder="ID, @username или имя" autocomplete="off"><div id="alist"></div></div></div>
 <div id="ov"></div>
 <div class="toast" id="toast"></div>
 <script>
@@ -466,6 +454,18 @@ function musRemove(){
   go()}
 function themeToggle(){post('/api/admin/theme',{ny:!NY}).then(function(d){ME.ny=d.ny;setNY(d.ny);renderAdminCards();toast(d.ny?'🎄 Включено':'Выключено')}).catch(function(){toast('Не получилось')})}
 function api(path){return fetch(path,{headers:{'X-Init':INIT}}).then(function(r){if(!r.ok)throw r.status;return r.json()})}
+function loadBackups(){
+  var box=$('abackuplist');box.classList.remove('hidden');box.innerHTML='<div class="mut">Загружаю список…</div>';
+  api('/api/admin/backups').then(function(d){
+    var files=d.files||[];
+    box.innerHTML=files.length?files.map(function(f){return '<div class="row glass" style="margin-top:8px;padding:10px 12px"><div class="rm"><div class="rn">'+esc(f.name)+'</div><div class="rl">'+esc(f.created)+' · '+f.size_mb+' МБ</div></div><button class="btn sm white" data-backup-download="'+esc(f.name)+'">Скачать</button></div>'}).join(''):'<div class="mut">Резервных копий пока нет. Первая создаётся автоматически в течение суток.</div>';
+  }).catch(function(){box.innerHTML='<div class="mut">Не удалось загрузить список копий.</div>'})
+}
+function downloadBackup(name){
+  fetch('/api/admin/backup?name='+encodeURIComponent(name),{headers:{'X-Init':INIT}}).then(function(r){if(!r.ok)throw r.status;return r.blob()}).then(function(blob){
+    var url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url)},1500);toast('✓ Скачивание началось')
+  }).catch(function(){toast('Не удалось скачать резервную копию')})
+}
 function au(){return '&a='+encodeURIComponent(INIT)}
 function hue(s){var h=0;s=String(s);for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))%360;return h}
 function avatar(name,id,src){var h=hue(id||name),l=(String(name).replace(/[@]/g,'').trim()[0]||'?').toUpperCase();
@@ -599,6 +599,8 @@ document.addEventListener('click',function(e){
   var el;
   if(n.closest('[data-close]')||n.getAttribute('data-bg')){closeSheet();return}
   if(el=n.closest('[data-mus]')){if(el.getAttribute('data-mus')==='add')$('mfile').click();else musRemove();return}
+  if(n.closest('[data-backups]')){loadBackups();return}
+  if(el=n.closest('[data-backup-download]')){downloadBackup(el.getAttribute('data-backup-download'));return}
   if(n.closest('[data-theme]')){themeToggle();return}
   if(el=n.closest('[data-buy]')){hap('medium');buy(el.getAttribute('data-buy'));return}
   if(el=n.closest('[data-act]')){hap('medium');adminAct(el);return}
@@ -1169,6 +1171,27 @@ def user_dict(row) -> dict:
     }
 
 
+def api_admin_backups() -> dict:
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    files = []
+    for name in os.listdir(BACKUP_DIR):
+        if not re.fullmatch(r"daruv_\d{8}_\d{6}\.db", name):
+            continue
+        path = os.path.join(BACKUP_DIR, name)
+        if not os.path.isfile(path):
+            continue
+        stat = os.stat(path)
+        files.append({
+            "name": name,
+            "size": stat.st_size,
+            "size_mb": round(stat.st_size / (1024 * 1024), 2),
+            "created": time.strftime("%d.%m.%Y %H:%M", time.localtime(stat.st_mtime)),
+            "timestamp": int(stat.st_mtime),
+        })
+    files.sort(key=lambda item: item["timestamp"], reverse=True)
+    return {"files": files[:30], "interval_hours": 24}
+
+
 def api_admin_users(query: str) -> dict:
     q = query.strip().lstrip("@")[:60]
     conn = db_connect()
@@ -1513,6 +1536,21 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
                         return self._json({"error": "forbidden"}, 403)
                     if path == "/api/admin/users":
                         return self._json(api_admin_users(query.get("q", "")))
+                    if path == "/api/admin/backups":
+                        return self._json(api_admin_backups())
+                    if path == "/api/admin/backup":
+                        name = query.get("name", "")
+                        if not re.fullmatch(r"daruv_\d{8}_\d{6}\.db", name):
+                            return self._json({"error": "bad_name"}, 400)
+                        backup_path = os.path.join(BACKUP_DIR, name)
+                        if not os.path.isfile(backup_path):
+                            return self._json({"error": "not_found"}, 404)
+                        with open(backup_path, "rb") as fh:
+                            data = fh.read()
+                        return self._send(200, data, "application/octet-stream", {
+                            "Content-Disposition": f'attachment; filename="{name}"',
+                            "X-Content-Type-Options": "nosniff",
+                        })
                     return self._json({"error": "not_found"}, 404)
                 if path == "/api/me":
                     return self._json(api_me(user))

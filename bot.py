@@ -33,7 +33,6 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from contextlib import suppress
 from datetime import datetime
@@ -170,43 +169,10 @@ from aiogram.types import (
 BOT_TOKEN: str = os.getenv("BOT_TOKEN", "").strip()
 ADMIN_ID: int = 8716189150
 DEFAULT_BOT_USERNAME: str = "daruv_bot"
-_DATA_DIR = os.getenv("DATA_DIR", "").strip()
-_DB_CONFIGURED = os.getenv("DB_PATH", "").strip()
-DB_PATH: str = os.path.abspath(
-    _DB_CONFIGURED or (os.path.join(_DATA_DIR, "daruv.db") if _DATA_DIR else "daruv.db")
-)
-os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-
-
-def migrate_legacy_database() -> None:
-    """Однократно переносит старую daruv_bot.db в daruv.db через SQLite backup API."""
-    legacy_path = os.path.join(os.path.dirname(DB_PATH), "daruv_bot.db")
-    if os.path.abspath(legacy_path) == DB_PATH or os.path.exists(DB_PATH) or not os.path.isfile(legacy_path):
-        return
-    source = target = None
-    try:
-        source = sqlite3.connect(legacy_path, timeout=30)
-        target = sqlite3.connect(DB_PATH, timeout=30)
-        source.backup(target)
-        print(f"[Daruv] Старая база перенесена: {legacy_path} -> {DB_PATH}")
-    except Exception:
-        with suppress(Exception):
-            if os.path.exists(DB_PATH):
-                os.remove(DB_PATH)
-        raise
-    finally:
-        if target is not None:
-            target.close()
-        if source is not None:
-            source.close()
-
-
-migrate_legacy_database()
-
-BACKUP_DIR: str = os.path.join(os.path.dirname(DB_PATH), "daruv_backups")
-_BACKUP_LOCK = threading.Lock()
-BACKUP_INTERVAL_SECONDS = 24 * 60 * 60
-BACKUP_RETENTION = 30
+DB_PATH: str = os.getenv("DB_PATH", "daruv.db")
+BACKUP_DIR: str = os.getenv("BACKUP_DIR", os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "backups"))
+BACKUP_INTERVAL_SECONDS: int = 24 * 60 * 60
+BACKUP_RETENTION_COUNT: int = 30
 
 # Нативная глубокая ссылка на раздел настроек Telegram (работает на iOS, iPadOS, Android и ПК)
 SETTINGS_URL: str = "tg://settings/edit"
@@ -1207,90 +1173,65 @@ class Database:
         ).fetchone()["c"]
 
 
-db = Database(DB_PATH)
-
-
-def list_database_backups() -> list[str]:
-    os.makedirs(BACKUP_DIR, exist_ok=True)
-    paths = [
-        os.path.join(BACKUP_DIR, name)
-        for name in os.listdir(BACKUP_DIR)
-        if name.startswith("daruv_") and name.endswith(".db")
-        and os.path.isfile(os.path.join(BACKUP_DIR, name))
-    ]
-    return sorted(paths, key=os.path.getmtime, reverse=True)
-
-
-def create_database_backup() -> str:
-    """Создаёт согласованный снимок работающей SQLite-базы и чистит старые копии."""
-    with _BACKUP_LOCK:
-        if not os.path.isfile(DB_PATH):
-            raise FileNotFoundError(f"База не найдена: {DB_PATH}")
-        os.makedirs(BACKUP_DIR, exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        destination_path = os.path.join(BACKUP_DIR, f"daruv_{stamp}.db")
-        source = sqlite3.connect(DB_PATH, timeout=30)
-        destination = None
-        try:
-            destination = sqlite3.connect(destination_path, timeout=30)
-            source.backup(destination, pages=256, sleep=0.1)
-            result = destination.execute("PRAGMA integrity_check").fetchone()
-            if not result or result[0] != "ok":
-                raise sqlite3.DatabaseError("Проверка резервной копии не пройдена")
-        except Exception:
-            with suppress(OSError):
-                os.remove(destination_path)
-            raise
-        finally:
-            if destination is not None:
-                with suppress(Exception):
-                    destination.close()
-            source.close()
-
-        for stale_path in list_database_backups()[BACKUP_RETENTION:]:
-            with suppress(OSError):
-                os.remove(stale_path)
-        return destination_path
-
-
-def format_backup_name(path: str) -> str:
+def migrate_legacy_database_file() -> None:
+    """Однократно переносит старую БД daruv_bot.db в новое общее хранилище daruv.db."""
+    legacy_path = os.getenv("LEGACY_DB_PATH", "daruv_bot.db")
+    if os.path.abspath(DB_PATH) == os.path.abspath(legacy_path):
+        return
+    if os.path.exists(DB_PATH) or not os.path.isfile(legacy_path):
+        return
+    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
+    source = sqlite3.connect(legacy_path, timeout=30)
+    target = sqlite3.connect(DB_PATH, timeout=30)
     try:
-        dt = datetime.fromtimestamp(os.path.getmtime(path)).strftime("%d.%m.%Y %H:%M")
-        size = os.path.getsize(path)
-        if size >= 1024 * 1024:
-            size_text = f"{size / (1024 * 1024):.1f} МБ"
-        else:
-            size_text = f"{max(1, size // 1024)} КБ"
-        return f"{dt} · {size_text}"
-    except OSError:
-        return os.path.basename(path)
+        source.backup(target)
+        target.commit()
+        logger.info("Старая база перенесена: %s -> %s", legacy_path, DB_PATH)
+    finally:
+        target.close()
+        source.close()
 
 
-async def auto_backup_loop(bot: Bot) -> None:
-    """Делает резервную копию каждые 24 часа и отправляет админу без звукового уведомления."""
-    while True:
-        try:
-            previous = list_database_backups()
-            if previous:
-                elapsed = max(0, time.time() - os.path.getmtime(previous[0]))
-                wait_seconds = max(0, BACKUP_INTERVAL_SECONDS - int(elapsed))
-                if wait_seconds:
-                    await asyncio.sleep(wait_seconds)
-            path = await asyncio.to_thread(create_database_backup)
-            await bot.send_document(
-                chat_id=ADMIN_ID,
-                document=FSInputFile(path),
-                caption=f"◈ Автоматическая копия Daruv · {datetime.now().strftime('%d.%m.%Y %H:%M')}",
-                disable_notification=True,
-            )
-            logger.info("Автоматический бэкап создан и тихо отправлен админу: %s", path)
-            await asyncio.sleep(BACKUP_INTERVAL_SECONDS)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.exception("Ошибка автоматического бэкапа: %s", exc)
-            await asyncio.sleep(15 * 60)
+def create_database_backup_if_due(force: bool = False) -> Optional[str]:
+    """Создаёт целостную SQLite-копию не чаще одного раза в 24 часа; не отправляет уведомлений."""
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    existing = []
+    for name in os.listdir(BACKUP_DIR):
+        if re.fullmatch(r"daruv_\d{8}_\d{6}\.db", name):
+            path = os.path.join(BACKUP_DIR, name)
+            if os.path.isfile(path):
+                existing.append(path)
+    latest = max(existing, key=os.path.getmtime) if existing else None
+    now = time.time()
+    if not force and latest and now - os.path.getmtime(latest) < BACKUP_INTERVAL_SECONDS:
+        return None
 
+    stamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    final_path = os.path.join(BACKUP_DIR, f"daruv_{stamp}.db")
+    temp_path = final_path + ".tmp"
+    target = sqlite3.connect(temp_path, timeout=30)
+    try:
+        db.conn.commit()
+        db.conn.backup(target)
+        check = target.execute("PRAGMA integrity_check").fetchone()
+        if not check or check[0] != "ok":
+            raise RuntimeError("Проверка целостности резервной копии не пройдена")
+        target.commit()
+    finally:
+        target.close()
+    os.replace(temp_path, final_path)
+
+    existing.append(final_path)
+    existing.sort(key=os.path.getmtime, reverse=True)
+    for old_path in existing[BACKUP_RETENTION_COUNT:]:
+        with suppress(OSError):
+            os.remove(old_path)
+    logger.info("Создана резервная копия базы Daruv: %s", final_path)
+    return final_path
+
+
+migrate_legacy_database_file()
+db = Database(DB_PATH)
 
 
 # ============================================================================
@@ -2409,16 +2350,13 @@ async def cmd_emergency_addbal(message: Message, command: CommandObject) -> None
 
 @router.message(Command("backup"), F.from_user.id == ADMIN_ID, F.chat.type == "private")
 async def cmd_emergency_backup(message: Message) -> None:
-    try:
-        path = await asyncio.to_thread(create_database_backup)
-        await message.answer_document(
-            document=FSInputFile(path),
-            caption=f"◈ Резервная копия Daruv · {datetime.now().strftime('%d.%m.%Y %H:%M')}",
-            disable_notification=True,
-        )
-    except Exception as exc:
-        logger.exception("Ручной бэкап не создан: %s", exc)
-        await message.answer("✕ Не удалось создать резервную копию. Подробности записаны в журнал.")
+    if not os.path.exists(DB_PATH):
+        await message.answer("✕ Файл базы данных не найден.")
+        return
+    await message.answer_document(
+        document=FSInputFile(DB_PATH),
+        caption=f"◈ Бэкап БД · {datetime.now().strftime('%d.%m.%Y %H:%M')}",
+    )
 
 
 @router.message(Command("help_admin"), F.from_user.id == ADMIN_ID, F.chat.type == "private")
@@ -3431,11 +3369,70 @@ def build_admin_home() -> tuple[str, InlineKeyboardMarkup]:
                 styled_btn("▷ Рассылка", style="primary", callback_data="adm:broadcast"),
                 styled_btn("△ Экстренные", style="danger", callback_data="adm:emerg"),
             ],
-            [styled_btn("◈ Резервные копии", style="primary", callback_data="adm:backups")],
+            [styled_btn("▧ Резервные копии", style="primary", callback_data="adm:backups")],
             [styled_btn("◁ Главное меню", callback_data="menu")],
         ]
     )
     return text, kb
+
+
+@router.callback_query(F.data == "adm:backups")
+async def cb_admin_backups(callback: CallbackQuery, bot: Bot) -> None:
+    if not is_admin_callback(callback):
+        await callback.answer("✕ Нет доступа", show_alert=True)
+        return
+    try:
+        create_database_backup_if_due()
+        os.makedirs(BACKUP_DIR, exist_ok=True)
+        files = [
+            os.path.join(BACKUP_DIR, name)
+            for name in os.listdir(BACKUP_DIR)
+            if re.fullmatch(r"daruv_\d{8}_\d{6}\.db", name)
+            and os.path.isfile(os.path.join(BACKUP_DIR, name))
+        ]
+        files.sort(key=os.path.getmtime, reverse=True)
+        text = (
+            "▧ <b>Резервные копии Daruv</b>\n"
+            "───────────────\n"
+            f"Файлов: <b>{len(files)}</b> · Автосохранение: <b>раз в 24 часа</b>\n"
+            "Копии создаются на сервере автоматически. Уведомления не отправляются.\n\n"
+        )
+        rows = []
+        for path in files[:10]:
+            name = os.path.basename(path)
+            size_mb = os.path.getsize(path) / (1024 * 1024)
+            stamp = datetime.fromtimestamp(os.path.getmtime(path)).strftime("%d.%m.%Y %H:%M")
+            text += f"• <b>{stamp}</b> · {size_mb:.2f} МБ\n"
+            rows.append([styled_btn(f"↓ {stamp} · {size_mb:.1f} MB", callback_data=f"adm:backup:get:{name}")])
+        if not files:
+            text += "Пока нет копий. Первая будет создана автоматически."
+        rows.append([styled_btn("◁ Админ меню", callback_data="admin")])
+        await render_screen(bot, ADMIN_ID, text, InlineKeyboardMarkup(inline_keyboard=rows), photo_id=None, callback=callback)
+        await callback.answer()
+    except Exception as exc:
+        logger.exception("Не удалось показать резервные копии: %s", exc)
+        await callback.answer("✕ Не удалось открыть архив", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("adm:backup:get:"))
+async def cb_admin_download_backup(callback: CallbackQuery, bot: Bot) -> None:
+    if not is_admin_callback(callback):
+        await callback.answer("✕ Нет доступа", show_alert=True)
+        return
+    name = callback.data.split(":", 3)[-1]
+    if not re.fullmatch(r"daruv_\d{8}_\d{6}\.db", name):
+        await callback.answer("✕ Некорректное имя файла", show_alert=True)
+        return
+    path = os.path.join(BACKUP_DIR, name)
+    if not os.path.isfile(path):
+        await callback.answer("✕ Файл уже отсутствует", show_alert=True)
+        return
+    await bot.send_document(
+        chat_id=ADMIN_ID,
+        document=FSInputFile(path),
+        caption=f"▧ Резервная копия Daruv · {datetime.fromtimestamp(os.path.getmtime(path)):%d.%m.%Y %H:%M}",
+    )
+    await callback.answer("✓ Отправлено по запросу")
 
 
 @router.callback_query(F.data == "admin")
@@ -4380,84 +4377,6 @@ async def cb_admin_tt_demo(callback: CallbackQuery, bot: Bot) -> None:
     asyncio.create_task(_run_tiktok_scene(bot, kind, delay))
 
 
-# ---------- Архив резервных копий ----------
-
-def build_admin_backups_screen() -> tuple[str, InlineKeyboardMarkup]:
-    backups = list_database_backups()
-    latest = backups[0] if backups else None
-    db_size = os.path.getsize(DB_PATH) if os.path.isfile(DB_PATH) else 0
-    db_size_text = f"{db_size / (1024 * 1024):.1f} МБ" if db_size >= 1024 * 1024 else f"{max(1, db_size // 1024)} КБ"
-    text = (
-        "◈ <b>Резервные копии Daruv</b>\n"
-        "───────────────\n"
-        f"База: <code>daruv.db</code> · {db_size_text}\n"
-        "Автокопирование: <b>каждые 24 часа</b>\n"
-        "Автоотправка админу: <b>без звукового уведомления</b>\n"
-        f"Хранение на сервере: <b>{len(backups)} копий</b> (последние {BACKUP_RETENTION})\n\n"
-        + (f"Последняя копия: <b>{format_backup_name(latest)}</b>" if latest else "Копий пока нет — первая создаётся автоматически.")
-    )
-    rows: list[list[InlineKeyboardButton]] = []
-    for index, path in enumerate(backups[:10]):
-        rows.append([styled_btn(f"⇩ {format_backup_name(path)}", style="primary", callback_data=f"adm:backup:get:{index}")])
-    rows.append([styled_btn("＋ Создать копию сейчас", style="success", callback_data="adm:backup:create")])
-    rows.append([styled_btn("◁ Админ меню", callback_data="admin")])
-    return text, InlineKeyboardMarkup(inline_keyboard=rows)
-
-
-@router.callback_query(F.data == "adm:backups")
-async def cb_admin_backups(callback: CallbackQuery, bot: Bot) -> None:
-    if not is_admin_callback(callback):
-        await callback.answer("✕ Нет доступа", show_alert=True)
-        return
-    text, kb = build_admin_backups_screen()
-    await render_screen(bot, ADMIN_ID, text, kb, photo_id=None, callback=callback)
-    await callback.answer()
-
-
-@router.callback_query(F.data.startswith("adm:backup:"))
-async def cb_admin_backup_action(callback: CallbackQuery, bot: Bot) -> None:
-    if not is_admin_callback(callback):
-        await callback.answer("✕ Нет доступа", show_alert=True)
-        return
-    action = callback.data.split(":", 2)[2]
-    try:
-        if action == "create":
-            path = await asyncio.to_thread(create_database_backup)
-            await bot.send_document(
-                chat_id=ADMIN_ID,
-                document=FSInputFile(path),
-                caption=f"◈ Резервная копия Daruv · {format_backup_name(path)}",
-                disable_notification=True,
-            )
-            await callback.answer("✓ Копия создана без звукового уведомления")
-        elif action.startswith("get:"):
-            index_text = action.split(":", 1)[1]
-            if not index_text.isdigit():
-                await callback.answer("✕ Неверный номер файла", show_alert=True)
-                return
-            backups = list_database_backups()
-            index = int(index_text)
-            if index >= len(backups[:10]):
-                await callback.answer("✕ Файл уже недоступен", show_alert=True)
-                return
-            path = backups[index]
-            await bot.send_document(
-                chat_id=ADMIN_ID,
-                document=FSInputFile(path),
-                caption=f"◈ Резервная копия Daruv · {format_backup_name(path)}",
-                disable_notification=True,
-            )
-            await callback.answer("✓ Файл отправлен без звукового уведомления")
-        else:
-            await callback.answer("✕ Неизвестное действие", show_alert=True)
-            return
-    except Exception:
-        logger.exception("Ошибка работы с резервной копией")
-        await callback.answer("✕ Не удалось обработать копию", show_alert=True)
-    text, kb = build_admin_backups_screen()
-    await render_screen(bot, ADMIN_ID, text, kb, photo_id=None, callback=callback)
-
-
 # ---------- Панель экстренных команд и действий ----------
 
 def build_admin_emergency_screen() -> tuple[str, InlineKeyboardMarkup]:
@@ -4527,18 +4446,15 @@ async def cb_admin_emerg_action(callback: CallbackQuery, bot: Bot) -> None:
         st = db.toggle_bool_setting("maintenance_mode")
         await callback.answer("△ Тех. работы ВКЛ" if st else "✓ Тех. работы ВЫКЛ", show_alert=True)
     elif action == "backup":
-        try:
-            path = await asyncio.to_thread(create_database_backup)
+        if os.path.exists(DB_PATH):
             await bot.send_document(
                 chat_id=ADMIN_ID,
-                document=FSInputFile(path),
-                caption=f"◈ Резервная копия Daruv · {format_backup_name(path)}",
-                disable_notification=True,
+                document=FSInputFile(DB_PATH),
+                caption=f"◈ Бэкап БД · {datetime.now().strftime('%d.%m.%Y %H:%M')}",
             )
-            await callback.answer("✓ Копия отправлена без звукового уведомления")
-        except Exception:
-            logger.exception("Экстренный бэкап не создан")
-            await callback.answer("✕ Не удалось создать копию", show_alert=True)
+            await callback.answer("✓ Бэкап отправлен")
+        else:
+            await callback.answer("✕ БД не найдена", show_alert=True)
 
     text, kb = build_admin_emergency_screen()
     await render_screen(bot, ADMIN_ID, text, kb, photo_id=None, callback=callback)
@@ -6147,8 +6063,15 @@ async def pack_on_peer_message(
 async def pack_scheduler_loop(bot: Bot) -> None:
     last_day = ""
     last_billing = 0.0
+    last_backup_check = 0.0
     while True:
         try:
+            if time.time() - last_backup_check >= 60:
+                last_backup_check = time.time()
+                try:
+                    create_database_backup_if_due()
+                except Exception:
+                    logger.exception("Не удалось создать ежедневную резервную копию Daruv")
             if time.time() - last_billing >= 60:
                 last_billing = time.time()
                 await billing_reminders(bot)
@@ -9279,7 +9202,6 @@ async def main() -> None:
         logger.warning("MINIAPP_URL не задан (нужен https://) — кнопки Mini App в боте скрыты.")
 
     scheduler_task = asyncio.create_task(pack_scheduler_loop(bot))
-    backup_task = asyncio.create_task(auto_backup_loop(bot))
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(router)
 
@@ -9290,9 +9212,6 @@ async def main() -> None:
         await dp.start_polling(bot, allowed_updates=allowed)
     finally:
         scheduler_task.cancel()
-        backup_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await backup_task
         if miniapp_server is not None:
             miniapp_server.shutdown()
             miniapp_server.server_close()
