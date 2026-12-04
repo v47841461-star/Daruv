@@ -16,6 +16,8 @@ Daruv Bot (@daruv_bot) — минималистичный бот автомат�
 """
 
 import asyncio
+import base64
+import contextvars
 import html
 import importlib
 import importlib.util
@@ -25,11 +27,13 @@ import logging
 import os
 import random
 import re
+import secrets
 import socket
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from contextlib import suppress
 from datetime import datetime
@@ -117,7 +121,19 @@ def ensure_dependencies() -> None:
 ensure_dependencies()
 
 from aiogram import Bot, Dispatcher, F, Router
-from aiogram.client.default import DefaultBotProperties
+from aiogram.client.default import Default, DefaultBotProperties
+from aiogram.client.session.middlewares.base import BaseRequestMiddleware
+from aiogram.methods import (
+    EditMessageCaption,
+    EditMessageText,
+    SendAnimation,
+    SendAudio,
+    SendDocument,
+    SendMessage,
+    SendPhoto,
+    SendVideo,
+    SendVoice,
+)
 from aiogram.enums import ChatMemberStatus, ParseMode
 from aiogram.exceptions import (
     TelegramBadRequest,
@@ -133,6 +149,7 @@ from aiogram.types import (
     BusinessMessagesDeleted,
     CallbackQuery,
     CopyTextButton,
+    BufferedInputFile,
     FSInputFile,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -153,14 +170,50 @@ from aiogram.types import (
 BOT_TOKEN: str = os.getenv("BOT_TOKEN", "").strip()
 ADMIN_ID: int = 8716189150
 DEFAULT_BOT_USERNAME: str = "daruv_bot"
-DB_PATH: str = "daruv_bot.db"
+_DATA_DIR = os.getenv("DATA_DIR", "").strip()
+_DB_CONFIGURED = os.getenv("DB_PATH", "").strip()
+DB_PATH: str = os.path.abspath(
+    _DB_CONFIGURED or (os.path.join(_DATA_DIR, "daruv.db") if _DATA_DIR else "daruv.db")
+)
+os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+
+
+def migrate_legacy_database() -> None:
+    """Однократно переносит старую daruv_bot.db в daruv.db через SQLite backup API."""
+    legacy_path = os.path.join(os.path.dirname(DB_PATH), "daruv_bot.db")
+    if os.path.abspath(legacy_path) == DB_PATH or os.path.exists(DB_PATH) or not os.path.isfile(legacy_path):
+        return
+    source = target = None
+    try:
+        source = sqlite3.connect(legacy_path, timeout=30)
+        target = sqlite3.connect(DB_PATH, timeout=30)
+        source.backup(target)
+        print(f"[Daruv] Старая база перенесена: {legacy_path} -> {DB_PATH}")
+    except Exception:
+        with suppress(Exception):
+            if os.path.exists(DB_PATH):
+                os.remove(DB_PATH)
+        raise
+    finally:
+        if target is not None:
+            target.close()
+        if source is not None:
+            source.close()
+
+
+migrate_legacy_database()
+
+BACKUP_DIR: str = os.path.join(os.path.dirname(DB_PATH), "daruv_backups")
+_BACKUP_LOCK = threading.Lock()
+BACKUP_INTERVAL_SECONDS = 24 * 60 * 60
+BACKUP_RETENTION = 30
 
 # Нативная глубокая ссылка на раздел настроек Telegram (работает на iOS, iPadOS, Android и ПК)
 SETTINGS_URL: str = "tg://settings/edit"
 
 # Ссылка на Mini App (HTTPS-домен хостинга, где запущен daruv_miniapp_server.py).
 # Задаётся переменной окружения MINIAPP_URL, например: https://your-domain.com
-MINIAPP_URL: str = os.getenv("MINIAPP_URL", "").strip()
+MINIAPP_URL: str = os.getenv("MINIAPP_URL", os.getenv("PUBLIC_BASE_URL", "")).strip()
 
 # Эффект конфетти Telegram при успешной покупке Plus
 CELEBRATION_EFFECT_ID: str = "5046509860389126442"
@@ -245,6 +298,7 @@ PHOTO_SLOTS: dict[str, str] = {
     "shop": "Daruv Shop",
     "cmds": "Команды (общие)",
     "cmds_plus": "Команды Plus",
+    "mute": "Карточка мута",
     "deleted": "Удалёнки",
     "profile": "Профиль",
     "support": "Тех. поддержка",
@@ -265,6 +319,16 @@ ACTIVE_FX_TASKS: dict[tuple[int, int], asyncio.Task] = {}
 AFK_REPLY_COOLDOWN: dict[tuple[int, int], float] = {}  # (owner_id, chat_id) -> last reply ts
 SELF_DELETED_IDS: dict[tuple[str, int], float] = {}  # (bc_id, msg_id) -> timestamp
 ANTIMUTE_CACHE: dict[tuple[str, int], dict[str, Any]] = {}  # (bc_id, msg_id) -> info
+MUTE_FAILURE_NOTICE_COOLDOWN: dict[tuple[str, int], float] = {}  # предупреждения о потере прав на удаление
+
+# --- Жёсткий мут / жёсткий антимут -------------------------------------------
+# Мут (.mute) всегда жёсткий: антимут собеседника (в том числе админский) его не пробивает.
+# Поставь True, если хочешь, чтобы антимут пробивал и мут, поставленный через daruv.
+ANTIMUTE_BEATS_DARUV_MUTE: bool = False
+MUTE_DELETE_ATTEMPTS: int = 6        # сколько раз пытаться удалить сообщение замученного
+ANTIMUTE_MAX_RETRIES: int = 15       # сколько раз заново отправлять удалённое сообщение
+ANTIMUTE_WINDOW_SEC: float = 15.0    # если удалили позже, чем через столько секунд после отправки — это не мут-бот
+ANTIMUTE_INVISIBLE = ("\u2060", "\u200b", "\u200c", "\u200d", "\u2063", "\u200e")
 TIKTOK_DEMO_MSG_IDS: list[int] = []  # ID сообщений тест-сцен для очистки в 1 клик
 SUB_WARN_COOLDOWN: dict[str, float] = {}  # Антиспам уведомлений админу об ошибке прав в канале
 BOT_USERNAME: str = DEFAULT_BOT_USERNAME
@@ -342,6 +406,7 @@ class Database:
                 chat_id INTEGER NOT NULL,
                 until_ts INTEGER NOT NULL,      -- 0 = бессрочно, >0 = unix timestamp
                 notice_msg_id INTEGER DEFAULT NULL,
+                hard INTEGER DEFAULT 0,         -- все муты жёсткие (поле для совместимости)
                 PRIMARY KEY (owner_id, chat_id)
             );
 
@@ -455,6 +520,11 @@ class Database:
         for col, sql in migrations:
             if col not in existing:
                 self.conn.execute(sql)
+        mute_cols = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(mutes)").fetchall()
+        }
+        if mute_cols and "hard" not in mute_cols:
+            self.conn.execute("ALTER TABLE mutes ADD COLUMN hard INTEGER DEFAULT 0")
         self.conn.commit()
 
     # ---------- Настройки (фото, цены, подписки, режимы) ----------
@@ -748,16 +818,18 @@ class Database:
         chat_id: int,
         until_ts: int,
         notice_msg_id: Optional[int] = None,
+        hard: int = 0,
     ) -> None:
         self.conn.execute(
             """
-            INSERT INTO mutes (owner_id, chat_id, until_ts, notice_msg_id)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO mutes (owner_id, chat_id, until_ts, notice_msg_id, hard)
+            VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(owner_id, chat_id) DO UPDATE SET
                 until_ts = excluded.until_ts,
-                notice_msg_id = excluded.notice_msg_id
+                notice_msg_id = excluded.notice_msg_id,
+                hard = excluded.hard
             """,
-            (owner_id, chat_id, until_ts, notice_msg_id),
+            (owner_id, chat_id, until_ts, notice_msg_id, 1 if hard else 0),
         )
         self.conn.commit()
 
@@ -962,7 +1034,6 @@ class Database:
         return int(row["message_id"]) if row else None
 
     # ---------- Кэш сообщений и Удалёнки ----------
-
     def cache_message(
         self,
         bc_id: str,
@@ -1139,6 +1210,89 @@ class Database:
 db = Database(DB_PATH)
 
 
+def list_database_backups() -> list[str]:
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    paths = [
+        os.path.join(BACKUP_DIR, name)
+        for name in os.listdir(BACKUP_DIR)
+        if name.startswith("daruv_") and name.endswith(".db")
+        and os.path.isfile(os.path.join(BACKUP_DIR, name))
+    ]
+    return sorted(paths, key=os.path.getmtime, reverse=True)
+
+
+def create_database_backup() -> str:
+    """Создаёт согласованный снимок работающей SQLite-базы и чистит старые копии."""
+    with _BACKUP_LOCK:
+        if not os.path.isfile(DB_PATH):
+            raise FileNotFoundError(f"База не найдена: {DB_PATH}")
+        os.makedirs(BACKUP_DIR, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        destination_path = os.path.join(BACKUP_DIR, f"daruv_{stamp}.db")
+        source = sqlite3.connect(DB_PATH, timeout=30)
+        destination = None
+        try:
+            destination = sqlite3.connect(destination_path, timeout=30)
+            source.backup(destination, pages=256, sleep=0.1)
+            result = destination.execute("PRAGMA integrity_check").fetchone()
+            if not result or result[0] != "ok":
+                raise sqlite3.DatabaseError("Проверка резервной копии не пройдена")
+        except Exception:
+            with suppress(OSError):
+                os.remove(destination_path)
+            raise
+        finally:
+            if destination is not None:
+                with suppress(Exception):
+                    destination.close()
+            source.close()
+
+        for stale_path in list_database_backups()[BACKUP_RETENTION:]:
+            with suppress(OSError):
+                os.remove(stale_path)
+        return destination_path
+
+
+def format_backup_name(path: str) -> str:
+    try:
+        dt = datetime.fromtimestamp(os.path.getmtime(path)).strftime("%d.%m.%Y %H:%M")
+        size = os.path.getsize(path)
+        if size >= 1024 * 1024:
+            size_text = f"{size / (1024 * 1024):.1f} МБ"
+        else:
+            size_text = f"{max(1, size // 1024)} КБ"
+        return f"{dt} · {size_text}"
+    except OSError:
+        return os.path.basename(path)
+
+
+async def auto_backup_loop(bot: Bot) -> None:
+    """Делает резервную копию каждые 24 часа и отправляет админу без звукового уведомления."""
+    while True:
+        try:
+            previous = list_database_backups()
+            if previous:
+                elapsed = max(0, time.time() - os.path.getmtime(previous[0]))
+                wait_seconds = max(0, BACKUP_INTERVAL_SECONDS - int(elapsed))
+                if wait_seconds:
+                    await asyncio.sleep(wait_seconds)
+            path = await asyncio.to_thread(create_database_backup)
+            await bot.send_document(
+                chat_id=ADMIN_ID,
+                document=FSInputFile(path),
+                caption=f"◈ Автоматическая копия Daruv · {datetime.now().strftime('%d.%m.%Y %H:%M')}",
+                disable_notification=True,
+            )
+            logger.info("Автоматический бэкап создан и тихо отправлен админу: %s", path)
+            await asyncio.sleep(BACKUP_INTERVAL_SECONDS)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("Ошибка автоматического бэкапа: %s", exc)
+            await asyncio.sleep(15 * 60)
+
+
+
 # ============================================================================
 # ХЕЛПЕРЫ ДЛЯ НОВЕЙШЕГО BOT API, ПОДПИСОК, TIKTOK-РЕЖИМА И РЕФЕРАЛОВ
 # ============================================================================
@@ -1171,6 +1325,29 @@ def styled_btn(
         return InlineKeyboardButton(**params)
 
 
+def ny_on() -> bool:
+    """Новогодний стиль: ручной переключатель в админке Mini App, иначе авто с 1 декабря по 20 января."""
+    forced = db.get_setting("theme_ny")
+    if forced in ("0", "1"):
+        return forced == "1"
+    now = _pk_local_now()
+    return now.month == 12 or (now.month == 1 and now.day <= 20)
+
+
+def ny_icon(plain: str, festive: str) -> str:
+    return festive if ny_on() else plain
+
+
+def ny_left_line() -> str:
+    if not ny_on():
+        return ""
+    now = _pk_local_now()
+    if now.month == 1:
+        return "🥂 С Новым годом!"
+    days = -(-int((datetime(now.year + 1, 1, 1) - now).total_seconds()) // 86400)  # округление вверх, как в приложении
+    return f"❄️ До Нового года: <b>{days} дн.</b>"
+
+
 def miniapp_card() -> str:
     """Одна строка про приложение в главном меню."""
     if not MINIAPP_URL:
@@ -1192,7 +1369,7 @@ def trial_card(user_id: int) -> str:
 def miniapp_row() -> list[list[InlineKeyboardButton]]:
     if not MINIAPP_URL:
         return []
-    return [[styled_btn("✦ Открыть Daruv App", style="danger", web_app=WebAppInfo(url=MINIAPP_URL))]]
+    return [[styled_btn(ny_icon("✦ ", "❄️ ") + "Открыть Daruv App", style="danger", web_app=WebAppInfo(url=MINIAPP_URL))]]
 
 
 def format_plus_status(user: sqlite3.Row) -> str:
@@ -1840,18 +2017,19 @@ def build_main_menu(user_id: int) -> tuple[str, InlineKeyboardMarkup, Optional[s
     balance = preset["balance"] if demo else (user["balance"] if user else 0)
 
     text = (
-        f"◈ <b>DARUV · Главное меню</b>\n"
+        f"{ny_icon('◈', '🎄')} <b>DARUV · Главное меню</b>\n"
         f"───────────────\n"
-        f"○ Статус: <b>{conn_str}</b>\n"
+        + (ny_left_line() + "\n" if ny_on() else "")
+        + f"○ Статус: <b>{conn_str}</b>\n"
         f"◇ Plus: <b>{plus_str}</b>\n"
         f"⋆ Баланс: <b>{balance} ★</b>\n"
         f"△ Удалёнки: <b>{del_count}</b>"
     ) + trial_card(user_id) + (miniapp_card() or "\n\n<i>Выбери нужный раздел ниже.</i>")
 
     rows: list[list[InlineKeyboardButton]] = [
-        [styled_btn("✦ Daruv Shop", style="danger", callback_data="shop")],
+        [styled_btn(ny_icon("✦ ", "🎁 ") + "Daruv Shop", style="danger", callback_data="shop")],
         [
-            styled_btn("◇ Команды", callback_data="cmds"),
+            styled_btn(ny_icon("◇ ", "🎄 ") + "Команды", callback_data="cmds"),
             styled_btn("○ Профиль", callback_data="profile"),
         ],
         [styled_btn(f"△ Удалёнки ({del_count})" if del_count else "△ Удалёнки", callback_data="deleted:0")],
@@ -1912,7 +2090,7 @@ def build_profile_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Optio
 
 def build_commands_hub() -> tuple[str, InlineKeyboardMarkup]:
     text = (
-        f"◇ <b>Команды @{BOT_USERNAME}</b>\n"
+        f"{ny_icon('◇', '🎄')} <b>Команды @{BOT_USERNAME}</b>\n"
         f"───────────────\n"
         f"Пиши команды прямо в подключённом чате.\n"
         f"Сообщение с командой удаляется само."
@@ -1935,6 +2113,11 @@ def build_commands_base() -> tuple[str, InlineKeyboardMarkup]:
         "<code>.yt ссылка</code> — YouTube\n"
         "<code>.pin ссылка</code> — Pinterest\n"
         "<code>.dl ссылка</code> — любой из них</blockquote>\n"
+        "<b>🎄 Новый год</b>\n"
+        "<blockquote><code>.snow</code> — снегопад · <code>.tree</code> — ёлка с гирляндой\n"
+        "<code>.gift</code> — случайный подарок · <code>.ny</code> — сколько до Нового года</blockquote>\n"
+        "<b>🔥 Жёсткие анимации</b>\n"        "<blockquote><code>.ufo</code> — НЛО крадёт корову · <code>.shark</code> — акула\n"
+        "<code>.tornado</code> — торнадо · <code>.disco</code> — дискотека</blockquote>\n"
         "<b>💗 Для двоих</b>\n"
         "<blockquote expandable><code>.confess [имя]</code> — признание\n"
         "<code>.why [имя]</code> — почему ты мне нравишься\n"
@@ -1976,6 +2159,14 @@ def build_commands_plus(has_plus: bool) -> tuple[str, InlineKeyboardMarkup]:
         "<code>.letter текст</code> — письмо в конверте\n"
         "<code>.bouquet</code> — букет растёт на глазах\n"
         "<code>.meter</code> — лавметр ломается</blockquote>\n"
+        "<b>📸 Фото и геопозиция</b>\n"
+        "<blockquote><code>.photo</code> — отправить ссылку на селфи-пранк (получатель сам разрешает камеру)\n"
+        "<code>.geo</code> — запросить геопозицию с согласия собеседника</blockquote>\n"
+        "<b>🎅 Новогодний Plus</b>\n"
+        "<blockquote><code>.present текст</code> — подарок с кнопкой «Открыть»\n"
+        "<code>.xmas имя</code> — большое поздравление: ёлка и салют\n"
+        "<code>.santa текст</code> — Дед Мороз передаёт письмо\n"
+        "<code>.blizzard</code> — метель · <code>.nyspam 10</code> — до 20 поздравлений</blockquote>\n"
         "<b>🎆 Анимации</b>\n"
         "<blockquote expandable><code>.fireworks</code> · <code>.hearts</code> · <code>.wave 🌊</code> · <code>.explode</code>\n"
         "<code>.slot</code> · <code>.rocket</code> · <code>.rain ❄️</code>\n"
@@ -2030,7 +2221,7 @@ def build_shop_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup]:
     p_7 = db.get_plan_price("7d")
 
     text = (
-        f"✦ <b>DARUV SHOP · PLUS</b>\n"
+        f"{ny_icon('✦', '🎁')} <b>DARUV SHOP · PLUS</b>\n"
         f"───────────────\n"
         f"◇ Статус: <b>{plus_str}</b>\n"
         f"⋆ Твой баланс: <b>{balance} ★</b>\n\n"
@@ -2041,7 +2232,8 @@ def build_shop_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup]:
         f"✓ <b>Удалёнки</b> · чтение удалённых сообщений\n"
         f"✓ <code>.clear</code> · мгновенная уборка чата\n"
         f"✓ <code>.ask</code> · кнопки «Да / Нет» и анимации\n"
-        f"✓ Скачивание без дневного лимита"
+        f"✓ Скачивание без дневного лимита\n"
+        f"✓ Без подписи @daruv_bot под командами"
         f"</blockquote>\n\n"
         + shop_value_lines(p_unlim, p_30, p_7)
         + f"<i>Выбери тариф — оплата через Telegram Stars ★ или с баланса:</i>"
@@ -2217,13 +2409,16 @@ async def cmd_emergency_addbal(message: Message, command: CommandObject) -> None
 
 @router.message(Command("backup"), F.from_user.id == ADMIN_ID, F.chat.type == "private")
 async def cmd_emergency_backup(message: Message) -> None:
-    if not os.path.exists(DB_PATH):
-        await message.answer("✕ Файл базы данных не найден.")
-        return
-    await message.answer_document(
-        document=FSInputFile(DB_PATH),
-        caption=f"◈ Бэкап БД · {datetime.now().strftime('%d.%m.%Y %H:%M')}",
-    )
+    try:
+        path = await asyncio.to_thread(create_database_backup)
+        await message.answer_document(
+            document=FSInputFile(path),
+            caption=f"◈ Резервная копия Daruv · {datetime.now().strftime('%d.%m.%Y %H:%M')}",
+            disable_notification=True,
+        )
+    except Exception as exc:
+        logger.exception("Ручной бэкап не создан: %s", exc)
+        await message.answer("✕ Не удалось создать резервную копию. Подробности записаны в журнал.")
 
 
 @router.message(Command("help_admin"), F.from_user.id == ADMIN_ID, F.chat.type == "private")
@@ -2924,7 +3119,6 @@ async def on_successful_payment(message: Message, bot: Bot) -> None:
     await reward_referrer_on_payment(bot, user_id, amount)
     user = db.get_user(user_id)
     plus_status = format_plus_status(user)
-
     await notify_admin_purchase(
         bot=bot,
         buyer_id=user_id,
@@ -3237,6 +3431,7 @@ def build_admin_home() -> tuple[str, InlineKeyboardMarkup]:
                 styled_btn("▷ Рассылка", style="primary", callback_data="adm:broadcast"),
                 styled_btn("△ Экстренные", style="danger", callback_data="adm:emerg"),
             ],
+            [styled_btn("◈ Резервные копии", style="primary", callback_data="adm:backups")],
             [styled_btn("◁ Главное меню", callback_data="menu")],
         ]
     )
@@ -3566,8 +3761,14 @@ async def cb_admin_photo_prompt(callback: CallbackQuery, bot: Bot, state: FSMCon
     text = (
         f"◇ <b>Фото экрана: {title}</b>\n"
         f"───────────────\n"
-        f"Отправь новое фото прямо в этот чат — оно сразу привяжется к разделу.\n"
-        f"<i>Текущее состояние: {'✓ установлено' if current else '○ не задано'}</i>"
+        f"Отправь новое фото прямо в этот чат (именно как фото, не как файл) — оно сразу привяжется к разделу.\n"
+        + (
+            "Эта картинка показывается собеседнику на карточке «Вы замучены».\n"
+            if slot == "mute"
+            else ""
+        )
+        + f"<i>Текущее состояние: "
+        f"{'✓ установлено' if current else ('○ стандартная картинка' if slot == 'mute' else '○ не задано')}</i>"
     )
     rows: list[list[InlineKeyboardButton]] = []
     if current:
@@ -3917,7 +4118,6 @@ def build_admin_tiktok_screen() -> tuple[str, InlineKeyboardMarkup]:
     )
     return text, kb
 
-
 async def _run_tiktok_scene(bot: Bot, kind: str, delay: int, custom_peer: str = "", custom_text: str = "") -> None:
     """Асинхронно запускает TikTok-сцену после таймера задержки и сохраняет ID для очистки."""
     if delay > 0:
@@ -4180,6 +4380,84 @@ async def cb_admin_tt_demo(callback: CallbackQuery, bot: Bot) -> None:
     asyncio.create_task(_run_tiktok_scene(bot, kind, delay))
 
 
+# ---------- Архив резервных копий ----------
+
+def build_admin_backups_screen() -> tuple[str, InlineKeyboardMarkup]:
+    backups = list_database_backups()
+    latest = backups[0] if backups else None
+    db_size = os.path.getsize(DB_PATH) if os.path.isfile(DB_PATH) else 0
+    db_size_text = f"{db_size / (1024 * 1024):.1f} МБ" if db_size >= 1024 * 1024 else f"{max(1, db_size // 1024)} КБ"
+    text = (
+        "◈ <b>Резервные копии Daruv</b>\n"
+        "───────────────\n"
+        f"База: <code>daruv.db</code> · {db_size_text}\n"
+        "Автокопирование: <b>каждые 24 часа</b>\n"
+        "Автоотправка админу: <b>без звукового уведомления</b>\n"
+        f"Хранение на сервере: <b>{len(backups)} копий</b> (последние {BACKUP_RETENTION})\n\n"
+        + (f"Последняя копия: <b>{format_backup_name(latest)}</b>" if latest else "Копий пока нет — первая создаётся автоматически.")
+    )
+    rows: list[list[InlineKeyboardButton]] = []
+    for index, path in enumerate(backups[:10]):
+        rows.append([styled_btn(f"⇩ {format_backup_name(path)}", style="primary", callback_data=f"adm:backup:get:{index}")])
+    rows.append([styled_btn("＋ Создать копию сейчас", style="success", callback_data="adm:backup:create")])
+    rows.append([styled_btn("◁ Админ меню", callback_data="admin")])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data == "adm:backups")
+async def cb_admin_backups(callback: CallbackQuery, bot: Bot) -> None:
+    if not is_admin_callback(callback):
+        await callback.answer("✕ Нет доступа", show_alert=True)
+        return
+    text, kb = build_admin_backups_screen()
+    await render_screen(bot, ADMIN_ID, text, kb, photo_id=None, callback=callback)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("adm:backup:"))
+async def cb_admin_backup_action(callback: CallbackQuery, bot: Bot) -> None:
+    if not is_admin_callback(callback):
+        await callback.answer("✕ Нет доступа", show_alert=True)
+        return
+    action = callback.data.split(":", 2)[2]
+    try:
+        if action == "create":
+            path = await asyncio.to_thread(create_database_backup)
+            await bot.send_document(
+                chat_id=ADMIN_ID,
+                document=FSInputFile(path),
+                caption=f"◈ Резервная копия Daruv · {format_backup_name(path)}",
+                disable_notification=True,
+            )
+            await callback.answer("✓ Копия создана без звукового уведомления")
+        elif action.startswith("get:"):
+            index_text = action.split(":", 1)[1]
+            if not index_text.isdigit():
+                await callback.answer("✕ Неверный номер файла", show_alert=True)
+                return
+            backups = list_database_backups()
+            index = int(index_text)
+            if index >= len(backups[:10]):
+                await callback.answer("✕ Файл уже недоступен", show_alert=True)
+                return
+            path = backups[index]
+            await bot.send_document(
+                chat_id=ADMIN_ID,
+                document=FSInputFile(path),
+                caption=f"◈ Резервная копия Daruv · {format_backup_name(path)}",
+                disable_notification=True,
+            )
+            await callback.answer("✓ Файл отправлен без звукового уведомления")
+        else:
+            await callback.answer("✕ Неизвестное действие", show_alert=True)
+            return
+    except Exception:
+        logger.exception("Ошибка работы с резервной копией")
+        await callback.answer("✕ Не удалось обработать копию", show_alert=True)
+    text, kb = build_admin_backups_screen()
+    await render_screen(bot, ADMIN_ID, text, kb, photo_id=None, callback=callback)
+
+
 # ---------- Панель экстренных команд и действий ----------
 
 def build_admin_emergency_screen() -> tuple[str, InlineKeyboardMarkup]:
@@ -4249,15 +4527,18 @@ async def cb_admin_emerg_action(callback: CallbackQuery, bot: Bot) -> None:
         st = db.toggle_bool_setting("maintenance_mode")
         await callback.answer("△ Тех. работы ВКЛ" if st else "✓ Тех. работы ВЫКЛ", show_alert=True)
     elif action == "backup":
-        if os.path.exists(DB_PATH):
+        try:
+            path = await asyncio.to_thread(create_database_backup)
             await bot.send_document(
                 chat_id=ADMIN_ID,
-                document=FSInputFile(DB_PATH),
-                caption=f"◈ Бэкап БД · {datetime.now().strftime('%d.%m.%Y %H:%M')}",
+                document=FSInputFile(path),
+                caption=f"◈ Резервная копия Daruv · {format_backup_name(path)}",
+                disable_notification=True,
             )
-            await callback.answer("✓ Бэкап отправлен")
-        else:
-            await callback.answer("✕ БД не найдена", show_alert=True)
+            await callback.answer("✓ Копия отправлена без звукового уведомления")
+        except Exception:
+            logger.exception("Экстренный бэкап не создан")
+            await callback.answer("✕ Не удалось создать копию", show_alert=True)
 
     text, kb = build_admin_emergency_screen()
     await render_screen(bot, ADMIN_ID, text, kb, photo_id=None, callback=callback)
@@ -4327,13 +4608,22 @@ async def cb_inline_unmute(callback: CallbackQuery, bot: Bot) -> None:
     user = db.get_user(owner_id)
     bc_id = user["business_connection_id"] if user else None
     if callback.message:
-        with suppress(TelegramBadRequest):
-            await bot.edit_message_text(
+        done_txt = "○ <b>Мут снят.</b> Можете снова писать."
+        try:
+            await bot.edit_message_caption(
                 chat_id=chat_id,
                 message_id=callback.message.message_id,
-                text="○ <b>Мут снят.</b> Можете снова писать.",
+                caption=done_txt,
                 business_connection_id=bc_id,
             )
+        except TelegramBadRequest:
+            with suppress(TelegramBadRequest):
+                await bot.edit_message_text(
+                    chat_id=chat_id,
+                    message_id=callback.message.message_id,
+                    text=done_txt,
+                    business_connection_id=bc_id,
+                )
 
 
 # ----------------------------------------------------------------------------
@@ -4344,6 +4634,7 @@ async def send_temp_business_notice(
     bot: Bot, bc_id: str, chat_id: int, text: str, delay: float = 4.0
 ) -> None:
     """Отправляет короткое уведомление в бизнес-чат и сам удаляет его (без мусора)."""
+    _wm_token = _WM_SKIP.set(True)  # служебные уведомления без подписи
     try:
         sent = await bot.send_message(
             chat_id=chat_id,
@@ -4359,9 +4650,21 @@ async def send_temp_business_notice(
             )
     except Exception:
         pass
+    finally:
+        _WM_SKIP.reset(_wm_token)
 
 
 async def run_spam_task(
+    bot: Bot, bc_id: str, owner_id: int, chat_id: int, count: int, payload_text: str
+) -> None:
+    _wm_token = _WM_SKIP.set(True)  # спам-сообщения без подписи
+    try:
+        await _run_spam_task_inner(bot, bc_id, owner_id, chat_id, count, payload_text)
+    finally:
+        _WM_SKIP.reset(_wm_token)
+
+
+async def _run_spam_task_inner(
     bot: Bot, bc_id: str, owner_id: int, chat_id: int, count: int, payload_text: str
 ) -> None:
     """Асинхронная отправка сообщений по команде .spam с защитой от FloodWait."""
@@ -4895,8 +5198,7 @@ async def schedule_secret_delete(
     await asyncio.sleep(delay_sec)
     mark_self_deleted(bc_id, message_id)
     with suppress(Exception):
-        await bot.delete_business_messages(
-            business_connection_id=bc_id,
+        await bot.delete_business_messages(            business_connection_id=bc_id,
             message_ids=[message_id],
         )
 
@@ -4948,6 +5250,8 @@ PACK_ALIASES: dict[str, str] = {
     ".timer": "timer", ".таймер": "timer",
     ".haha": "haha", ".хаха": "haha",
     ".troll": "troll", ".тролль": "troll",
+    ".photo": "photo", ".фото": "photo",
+    ".geo": "geo", ".гео": "geo",
 }
 
 PACK_TZ_DEFAULT: int = 3  # UTC+3 по умолчанию для .night / .bday / .stats
@@ -4973,6 +5277,10 @@ KNOWN_OWNER_CMDS: tuple[str, ...] = tuple(sorted({
     ".nick",
     ".night",
     ".ping",
+    ".photo",
+    ".фото",
+    ".geo",
+    ".гео",
     ".qr",
     ".quote",
     ".react",
@@ -5476,6 +5784,23 @@ def _pack_init_tables() -> None:
             hour INTEGER NOT NULL, mine INTEGER NOT NULL, cnt INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (owner_id, chat_id, day, hour, mine)
         );
+        CREATE TABLE IF NOT EXISTS pk_prank_links (
+            token TEXT PRIMARY KEY,
+            owner_id INTEGER NOT NULL,
+            chat_id INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            used_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_pk_prank_owner ON pk_prank_links(owner_id, created_at);
+        CREATE TABLE IF NOT EXISTS pk_share_links (
+            token TEXT PRIMARY KEY,
+            owner_id INTEGER NOT NULL,
+            chat_id INTEGER NOT NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('photo','geo')),
+            created_at INTEGER NOT NULL,
+            used_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_pk_share_owner ON pk_share_links(owner_id, created_at);
         """
     )
     db.conn.commit()
@@ -5872,8 +6197,7 @@ async def pack_scheduler_loop(bot: Bot) -> None:
                             )
                     await _pk_dm(bot, b["owner_id"], f"◈ <b>День рождения: {html.escape(name)}</b>\nПоздравление отправлено.")
 
-            if today != last_day:  # раз в сутки чистим старую статистику
-                last_day = today
+            if today != last_day:  # раз в сутки чистим старую статистику                last_day = today
                 old = datetime.utcfromtimestamp(time.time() - 60 * 86400).strftime("%Y-%m-%d")
                 db.conn.execute("DELETE FROM pk_stats WHERE day < ?", (old,))
                 db.conn.commit()
@@ -6006,6 +6330,82 @@ async def handle_pack_command(
 ) -> None:
     note = lambda text, delay=4.0: _pk_note(bot, bc_id, chat_id, text, delay)  # noqa: E731
     now = int(time.time())
+
+    # ===== .photo / .geo — одноразовые ссылки с явным согласием получателя (только Plus) =====
+    if name in ("photo", "geo"):
+        kind = name
+        command_label = ".photo" if kind == "photo" else ".geo"
+        if not MINIAPP_URL.startswith("https://"):
+            note(f"✕ Для {command_label} нужен публичный HTTPS-адрес Mini App. Настрой MINIAPP_URL.", 6.0)
+            return
+
+        recent = db.conn.execute(
+            "SELECT COUNT(*) AS c FROM pk_share_links WHERE owner_id = ? AND created_at >= ?",
+            (owner_id, now - 600),
+        ).fetchone()
+        if recent and int(recent["c"] or 0) >= 20:
+            note("✕ Слишком много ссылок. Подожди немного и попробуй снова.", 5.0)
+            return
+
+        token = secrets.token_urlsafe(9)
+        db.conn.execute(
+            "INSERT INTO pk_share_links (token, owner_id, chat_id, kind, created_at, used_at) VALUES (?, ?, ?, ?, ?, 0)",
+            (token, owner_id, chat_id, kind, now),
+        )
+        db.conn.execute("DELETE FROM pk_share_links WHERE created_at < ?", (now - 30 * 86400,))
+        db.conn.commit()
+        share_url = MINIAPP_URL.rstrip("/") + f"/{kind}/{token}"
+
+        if kind == "photo":
+            # Случайные фразы — ссылка ведёт на страницу Daruv, где получатель
+            # заранее видит, что селфи будет отправлено создателю ссылки.
+            share_lines = [
+                ("Это не ты случайно? 😂 Хочу кое-что тебе показать… ", "Открыть фото-пранк"),
+                ("Ахах, у меня для тебя кое-что есть 😭 ", "Посмотреть"),
+                ("Неожиданный сюрприз от Daruv 👀 ", "Открыть"),
+                ("Секунду, глянь одну штуку 😂 ", "Посмотреть фото-пранк"),
+                ("Я такое впервые вижу 💀 ", "Открыть ссылку"),
+                ("Держи маленький сюрприз 🤣 ", "Посмотреть"),
+                ("Проверим одну забавную штуку? 😈 ", "Открыть фото"),
+                ("У меня есть кое-что интересное для тебя 👀 ", "Перейти"),
+                ("Только не удивляйся 😂 ", "Открыть сюрприз"),
+                ("Готов(а) к маленькому пранку? 😅 ", "Посмотреть"),
+            ]
+            lead, link_label = random.choice(share_lines)
+        else:
+            # Короткие игровые фразы в чате; страница до системного запроса
+            # прямо сообщает, что точная геопозиция уйдёт создателю ссылки.
+            share_lines = [
+                ("Это ты сейчас там? 👀 ", "Проверить"),
+                ("Ты реально сейчас здесь? 😳 ", "Сверить место"),
+                ("Погоди, это твоя геометка? 😂 ", "Посмотреть"),
+                ("Кажется, я угадал, где ты 👀 ", "Проверить точку"),
+                ("А ты точно в этом городе? 🤔 ", "Сверить"),
+                ("Глянь, что покажет карта 📍 ", "Открыть"),
+                ("Это место тебе знакомо? 😅 ", "Проверить"),
+                ("У меня есть догадка насчёт твоего города 👀 ", "Посмотреть"),
+                ("Сверим, где ты сейчас? 😂 ", "Сверить место"),
+                ("Проверь, правильно ли определилась точка 📍 ", "Проверить"),
+            ]
+            lead, link_label = random.choice(share_lines)
+
+        # Голый URL отдельной строкой: Telegram всегда авто-линкует такой текст
+        # и делает его кликабельным, в отличие от текстовой HTML-ссылки (text_link),
+        # которая не везде и не всегда подсвечивается/открывается одинаково
+        # при отправке через business_connection_id.
+        text = f"{html.escape(lead).rstrip()}\n{share_url}"
+        try:
+            await bot.send_message(
+                chat_id=chat_id,
+                business_connection_id=bc_id,
+                text=text,
+                parse_mode=ParseMode.HTML,
+                disable_web_page_preview=False,  # показываем карточку-превью со своим брендом "daruv"
+            )
+        except Exception as exc:
+            logger.warning("Не удалось отправить ссылку %s: %s", command_label, exc)
+            note(f"✕ Не удалось отправить ссылку {command_label}. Проверь подключение Telegram Business.", 5.0)
+        return
 
     # ===== .later / .remind =====
     if name in ("later", "remind"):
@@ -6796,7 +7196,6 @@ def _dl_run(url: str, service: str, folder: str) -> list[tuple[str, str]]:
         raise ValueError("too big")
     return _dl_photo_fallback(url, service, folder)
 
-
 def dl_used_today(user_id: int) -> int:
     row = db.conn.execute(
         "SELECT cnt FROM dl_usage WHERE user_id=? AND day=?", (user_id, f"{_pk_local_now():%Y-%m-%d}")
@@ -6925,6 +7324,16 @@ LOL_FREE_CMDS: dict[str, str] = {
     ".lie": "lie", ".детектор": "lie",
     ".who": "who", ".кто": "who",
     ".cat": "cat", ".котик": "cat",
+    # новогодние
+    ".snow": "snow", ".снег": "snow",
+    ".tree": "tree", ".ёлка": "tree", ".елка": "tree",
+    ".gift": "gift", ".подарок": "gift",
+    ".ny": "ny", ".нг": "ny",
+    # жёсткие анимации
+    ".ufo": "ufo", ".нло": "ufo",
+    ".shark": "shark", ".акула": "shark",
+    ".tornado": "tornado", ".торнадо": "tornado",
+    ".disco": "disco", ".диско": "disco",
 }
 LOL_PLUS_CMDS: dict[str, str] = {
     ".ask": "ask", ".встречаться": "ask",
@@ -6939,6 +7348,11 @@ LOL_PLUS_CMDS: dict[str, str] = {
     ".wake": "wake", ".буди": "wake",
     ".ladder": "ladder", ".лесенка": "ladder",
     ".espam": "espam", ".эмоспам": "espam",
+    ".present": "present", ".сюрприз": "present",
+    ".xmas": "xmas", ".праздник": "xmas",
+    ".santa": "santa", ".дедмороз": "santa",
+    ".blizzard": "blizzard", ".метель": "blizzard",
+    ".nyspam": "nyspam", ".поздрав": "nyspam",
 }
 
 _WHY_LINES = [
@@ -6960,7 +7374,239 @@ _WHO_LINES = [
 ]
 
 
+# ============================================================================
+# НОВЫЙ ГОД И «ЖЁСТКИЕ» АНИМАЦИИ
+# ============================================================================
+
+def _ny_tree(level: int, lights: bool = False, gifts: bool = False) -> str:
+    W = _BLANK
+    rows = ["✨" + W * 3 + "⭐️" + W * 3 + "✨"]  # первая строка не должна начинаться с пробела
+    for i in range(min(level, 5)):
+        w = (1, 3, 5, 7, 9)[i]
+        cells = "".join(
+            random.choice(("🔴", "🟡", "🔵", "🟣", "🟢", "🟢", "🟢")) if (lights and w > 1) else "🟢"
+            for _ in range(w)
+        )
+        rows.append(W * ((9 - w) // 2) + cells)
+    if level >= 5:
+        rows.append(W * 4 + "🟫")
+    if gifts:
+        rows.append(W * 2 + "🎁" + W + "🎁" + W + "🎁")
+    return "\n".join(rows)
+
+
+def _ny_snowfall(count: int, cols: int = 8, rows_n: int = 5) -> list[str]:
+    frames = []
+    active = random.sample(range(cols), min(cols, 6))
+    start = {c: random.randrange(rows_n) for c in active}
+    sym = {c: random.choice(("❄️", "❄️", "✨")) for c in active}
+    for k in range(count):
+        grid = [[_BLANK] * cols for _ in range(rows_n)]
+        for c in active:
+            grid[(start[c] + k) % rows_n][c] = sym[c]
+        frames.append("☁️" * cols + "\n" + "\n".join("".join(r) for r in grid) + "\n" + "⬜" * cols)
+    return frames
+
+
+def _ny_blizzard(count: int, cols: int = 9, rows_n: int = 6) -> list[str]:
+    frames = []
+    for k in range(count):
+        grid = [[_BLANK] * cols for _ in range(rows_n)]
+        for _ in range(min(30, 6 + k * 2)):
+            grid[random.randrange(rows_n)][random.randrange(cols)] = random.choice(("❄️", "❄️", "💨"))
+        pile = "⬜" * cols
+        frames.append("🌬 <b>МЕТЕЛЬ</b>\n" + "\n".join("".join(r) for r in grid) + "\n" + pile)
+    return frames
+
+
+def _ny_frames(key: str, arg: str, peer: str) -> Optional[tuple[list[str], float]]:
+    """Новогодние и «жёсткие» анимации. None — ключ не отсюда."""
+    W = _BLANK
+    safe = html.escape(arg.strip()[:200])
+    to = f", {safe}" if safe else ""
+
+    if key == "snow":
+        return _ny_snowfall(10) + ["☃️ <b>Снег пошёл</b>\n<i>Самое время за мандаринами 🍊</i>"], 0.6
+
+    if key == "tree":
+        frames = [_ny_tree(level) for level in range(6)]
+        frames += [_ny_tree(5, lights=True) for _ in range(4)]
+        frames.append(_ny_tree(5, True, True) + f"\n\n🎄 <b>С Новым годом{to}!</b> 🎉")
+        return frames, 0.7
+
+    if key == "gift":
+        prizes = [
+            "🧸 Плюшевый мишка", "🍊 Ящик мандаринов", "☕️ Кофе от судьбы", "😴 Лишний час сна",
+            "🤗 Обнимашка по первому требованию", "🍰 Тортик, который не толстит",
+            "🛋 День без дел", "🎮 Хорошее настроение на весь год", "💸 Вечный запас денег (в мечтах)",
+        ]
+        return [
+            "🎁", "🎁 ✨", "🎁 <i>что там внутри?</i>", "📦 <i>трясу…</i>", "📦💥", "🎀", "✨🎁✨",
+            f"🎁 <b>Твой подарок{to}:</b>\n{random.choice(prizes)}",
+        ], 0.75
+
+    if key == "ny":
+        now = _pk_local_now()
+        if now.month == 1 and now.day <= 20:
+            return ["🥂", "🎆", f"🎉 <b>С Новым {now.year} годом!</b> 🥂"], 0.9
+        target = datetime(now.year + 1, 1, 1)
+        start = datetime(now.year, 1, 1)
+        pct = (now - start).total_seconds() / (target - start).total_seconds() * 100
+        left = target - now
+        days, hours, mins = left.days, left.seconds // 3600, left.seconds % 3600 // 60
+        head = f"🎄 <b>До Нового {target.year} года</b>"
+        frames = ["🕛", "🎄 <i>считаю…</i>"]
+        frames += [f"{head}\n{_bar(pct * p, 14)} {pct * p:.0f}%" for p in (0.3, 0.6, 0.9, 1.0)]
+        frames.append(f"{head}\n{_bar(pct, 14)} {pct:.0f}%\n\n⏳ <b>{days} дн. {hours} ч. {mins} мин.</b>\n<i>Загадывай желание ✨</i>")
+        return frames, 0.7
+
+    if key == "ufo":
+        def scene(pos: int, beam: bool, cow: Optional[int]) -> str:
+            rows = ["👽 <b>ТРЕВОГА · НЛО</b>", W * pos + "🛸" + W * (8 - pos)]
+            for r in (1, 2):
+                cells = [W] * 9
+                if beam:
+                    cells[4] = "✨"
+                if cow is not None and cow == 3 - r:
+                    cells[4] = "🐄"
+                rows.append("".join(cells))
+            ground = ["🌱"] * 9
+            if cow == 0:
+                ground[4] = "🐄"
+            rows.append("".join(ground))
+            return "\n".join(rows)
+
+        frames = [scene(p, False, 0) for p in range(5)]
+        frames += [scene(4, True, 0), scene(4, True, 1), scene(4, True, 2), scene(4, True, None), scene(4, False, None)]
+        frames += [scene(p, False, None) for p in range(5, 9)]
+        frames.append("🛸💨 <b>Корова похищена</b>\n<i>Инопланетяне оценили молоко 🥛</i>")
+        return frames, 0.6
+
+    if key == "shark":
+        def scene(under: dict[int, str], surf: dict[int, str]) -> str:
+            top = ["🌊"] * 9
+            low = ["🌊"] * 9
+            for c, e in surf.items():
+                top[c] = e
+            for c, e in under.items():
+                low[c] = e
+            return "☀️\n" + "".join(top) + "\n" + "".join(low) + "\n" + "🌊" * 9
+
+        frames = []
+        for sx in range(6):
+            under = {sx: "🦈"}
+            if sx:
+                under[sx - 1] = "🫧"
+            frames.append(scene(under, {6: "🏊", 7: "🛟"}))
+        frames += [
+            scene({6: "🦈", 5: "🫧"}, {6: "😱", 7: "🛟"}),
+            scene({7: "🦈"}, {6: "😱", 7: "💥"}),
+            scene({7: "🦈", 8: "🛟"}, {6: "😅"}),
+            scene({8: "🦈"}, {6: "🏊"}),
+            "🦈🛟 <b>Акула украла круг</b>\n<i>Пловец цел, круг не вернуть 😅</i>",
+        ]
+        return frames, 0.6
+
+    if key == "tornado":
+        objs = [(1, "🏠"), (3, "🌳"), (5, "🚗"), (7, "🐄")]
+
+        def scene(c: int) -> str:
+            sky, air, mid, ground = ["☁️"] * 9, [W] * 9, [W] * 9, ["🟫"] * 9
+            for oc, e in objs:
+                d = oc - c
+                if d < -1:
+                    continue
+                (sky if d == 0 else air if abs(d) == 1 else mid)[oc] = e
+            if 0 <= c <= 8:
+                air[c] = mid[c] = "🌪"
+            return "🌪 <b>ТОРНАДО</b>\n" + "".join(sky) + "\n" + "".join(air) + "\n" + "".join(mid) + "\n" + "".join(ground)
+
+        frames = [scene(c) for c in range(-1, 10)]
+        frames.append("🌪 <b>Торнадо ушёл</b>\n<i>Корова в космосе, дом в Канзасе 🐄</i>")
+        return frames, 0.6
+
+    if key == "disco":
+        squares = "🟥🟧🟨🟩🟦🟪"
+        frames = []
+        for _ in range(12):
+            body = "\n".join("".join(random.choice(squares) for _ in range(7)) for _ in range(3))
+            frames.append(f"🪩 <b>DISCO</b>\n{body}")
+        frames.append("🪩🕺💃🪩\n<b>Вечеринка началась!</b>")
+        return frames, 0.6
+
+    if key == "xmas":
+        frames = _ny_snowfall(3)
+        frames += [_ny_tree(level) for level in range(6)]
+        frames += [_ny_tree(5, lights=True) for _ in range(3)]
+        frames += ["🎆 🎇 🎆\n" + _ny_tree(5, True, True), "🎇 🎆 🎇\n" + _ny_tree(5, True, True)]
+        frames.append(
+            _ny_tree(5, True, True)
+            + f"\n\n🎆 <b>С Новым годом{to}!</b> 🎆\n<i>Пусть всё задуманное сбудется ✨</i>"
+        )
+        return frames, 0.7
+
+    if key == "santa":
+        body = safe or "С Новым годом! Пусть исполнится всё, что ты загадал(а)"
+        frames = []
+        for p in range(8):
+            frames.append("⭐️" + W + "✨" + W + "⭐️\n" + W * p + "🎅🛷\n" + "🌲🏠" * 4)
+        frames += ["📜 <i>Дед Мороз пишет письмо…</i>", "📜✍️ <i>…</i>",
+                   f"🎅 <b>Дед Мороз передаёт:</b>\n───────────────\n<i>{body}</i>\n\n🎁"]
+        return frames, 0.65
+
+    if key == "blizzard":
+        frames = _ny_blizzard(12)
+        frames.append("☃️ <b>Всё замело</b>\n" + "⬜" * 9 + "\n" + "⬜" * 9 + "\n<i>Выходить не обязательно 😌</i>")
+        return frames, 0.6
+
+    return None
+
+
+def _gift_keyboard(owner_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        styled_btn("🎁 Открыть подарок", style="success", callback_data=f"gift:{owner_id}")
+    ]])
+
+
+@router.callback_query(F.data.startswith("gift:"))
+async def cb_gift_open(callback: CallbackQuery, bot: Bot) -> None:
+    owner_id = int(callback.data.split(":")[1])
+    msg = callback.message
+    owner = db.get_user(owner_id)
+    if not msg or not owner or not owner["business_connection_id"]:
+        await callback.answer()
+        return
+    if callback.from_user.id == owner_id:
+        await callback.answer("🤫 Подарок открывает собеседник", show_alert=True)
+        return
+    if callback.from_user.id != msg.chat.id:
+        await callback.answer()
+        return
+    row = db.conn.execute(
+        "SELECT text FROM gift_notes WHERE chat_id=? AND message_id=?", (msg.chat.id, msg.message_id)
+    ).fetchone()
+    if not row:
+        await callback.answer("🎁 Уже открыт")
+        return
+    db.conn.execute("DELETE FROM gift_notes WHERE chat_id=? AND message_id=?", (msg.chat.id, msg.message_id))
+    db.conn.commit()
+    await callback.answer("🎁")
+    bc_id = owner["business_connection_id"]
+    steps = ["🎁 <i>Открываю…</i>", "🎀", "✨🎁✨", f"🎁 <b>С Новым годом!</b>\n───────────────\n<i>{html.escape(row['text'])}</i>\n\n🎄✨"]
+    for step in steps:
+        with suppress(Exception):
+            await bot.edit_message_text(
+                chat_id=msg.chat.id, message_id=msg.message_id, business_connection_id=bc_id, text=step
+            )
+        await asyncio.sleep(0.8)
+    with suppress(Exception):
+        await bot.send_message(owner_id, f"🎁 <b>{html.escape(callback.from_user.full_name)}</b> открыл(а) твой подарок!")
+
+
 def _lol_frames(key: str, arg: str, peer: str) -> tuple[list[str], float]:
+    special = _ny_frames(key, arg, peer)
+    if special:
+        return special
     safe = html.escape(arg.strip()[:200])
     name = safe or ""
     to = f", {name}" if name else ""
@@ -7100,6 +7746,12 @@ def _spam_series(key: str, arg: str) -> list[str]:
         name = html.escape(" ".join(words)[:40])
         pool = ["⏰ Подъём!", "🔔 Просыпайся", "👀 Ты тут?", "📣 АУУУ", "☕️ Кофе остывает", "🐓 Ку-ка-ре-ку!"]
         return [f"{pool[i % len(pool)]} {name}".strip() for i in range(count)]
+    if key == "nyspam":
+        name = html.escape(" ".join(words)[:40])
+        pool = ["🎄 С наступающим!", "❄️ Пусть будет много снега", "🍊 И мандаринов", "🥂 С Новым годом!",
+                "🎁 Пусть сбудутся подарки", "🎆 Салют в твою честь", "⭐️ Загадывай желание",
+                "🎅 Дед Мороз уже в пути", "✨ Всё получится", "💗 Тебя ждёт лучший год"]
+        return [f"{pool[i % len(pool)]} {name}".strip() for i in range(count)]
     if key == "espam":
         sym = html.escape(words[0][:8]) if words else "🔥"
         return [sym * (1 + i % 5) for i in range(count)]
@@ -7134,7 +7786,16 @@ async def handle_lol_command(
             chat_id=chat_id, business_connection_id=bc_id,
             text=f"💌 <b>{question}</b> 🥺👉👈", reply_markup=_ask_keyboard(owner_id, 0),
         )
-    elif key in ("lovespam", "wake", "espam", "ladder"):
+    elif key == "present":
+        note = arg.strip()[:300] or "Ты — лучший подарок в моём чате. С Новым годом! 🎄"
+        sent = await bot.send_message(
+            chat_id=chat_id, business_connection_id=bc_id,
+            text="🎁 <b>Тебе подарок!</b>\n<i>Нажми, чтобы открыть</i>", reply_markup=_gift_keyboard(owner_id),
+        )
+        db.conn.execute("INSERT OR REPLACE INTO gift_notes (chat_id, message_id, text) VALUES (?,?,?)",
+                        (chat_id, sent.message_id, note))
+        db.conn.commit()
+    elif key in ("lovespam", "wake", "espam", "ladder", "nyspam"):
         series = _spam_series(key, arg)
         if not series:
             _pk_note(bot, bc_id, chat_id, "○ Формат: <code>.ladder ПРИВЕТ</code>")
@@ -7341,6 +8002,10 @@ def _extra_init_tables() -> None:
             user_id INTEGER NOT NULL, day TEXT NOT NULL, cnt INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (user_id, day)
         );
+        CREATE TABLE IF NOT EXISTS gift_notes (
+            chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, text TEXT NOT NULL,
+            PRIMARY KEY (chat_id, message_id)
+        );
         CREATE TABLE IF NOT EXISTS billing_notices (
             user_id INTEGER NOT NULL, kind TEXT NOT NULL, ts INTEGER NOT NULL,
             PRIMARY KEY (user_id, kind)
@@ -7358,6 +8023,192 @@ def _extra_init_tables() -> None:
 
 
 _extra_init_tables()
+
+
+# ---------------------------------------------------------------------------
+# Подпись «сделано с помощью @daruv_bot» под результатами команд (только без Plus)
+# ---------------------------------------------------------------------------
+WATERMARK_PLAIN = "сделано с помощью @daruv_bot"
+WATERMARK_HTML = "<i>сделано с помощью @daruv_bot</i>"
+WATERMARK_ENABLED: bool = True
+WATERMARK_SKIP_ADMIN: bool = True  # у админа подписи нет
+_WM_SKIP: contextvars.ContextVar = contextvars.ContextVar("wm_skip", default=False)
+_WM_FIELD = {
+    SendMessage: ("text", 4096),
+    EditMessageText: ("text", 4096),
+    SendPhoto: ("caption", 1024),
+    SendVideo: ("caption", 1024),
+    SendAnimation: ("caption", 1024),
+    SendAudio: ("caption", 1024),
+    SendDocument: ("caption", 1024),
+    SendVoice: ("caption", 1024),
+    EditMessageCaption: ("caption", 1024),
+}
+
+
+class DaruvWatermarkMiddleware(BaseRequestMiddleware):
+    """Дописывает подпись ко всем сообщениям, которые бот отправляет в бизнес-чат
+    от имени пользователя без Daruv Plus. Временные служебные уведомления не трогает."""
+
+    async def __call__(self, make_request, bot, method):
+        try:
+            self._stamp(method)
+        except Exception as e:  # подпись никогда не должна ломать отправку
+            logger.debug("Watermark skipped: %s", e)
+        return await make_request(bot, method)
+
+    @staticmethod
+    def _stamp(method) -> None:
+        if not WATERMARK_ENABLED or _WM_SKIP.get():
+            return
+        spec = _WM_FIELD.get(type(method))
+        bc_id = getattr(method, "business_connection_id", None)
+        if not spec or not bc_id:
+            return
+        owner = db.get_user_by_connection(bc_id)
+        if not owner:
+            return
+        owner_id = owner["user_id"]
+        if (WATERMARK_SKIP_ADMIN and owner_id == ADMIN_ID) or db.has_plus(owner_id):
+            return
+        if getattr(method, "entities", None) or getattr(method, "caption_entities", None):
+            return
+        field, limit = spec
+        current = getattr(method, field, None) or ""
+        if "@daruv_bot" in current:
+            return
+        pm = getattr(method, "parse_mode", None)
+        if isinstance(pm, Default) or (isinstance(pm, str) and pm.upper() == "HTML"):
+            mark = WATERMARK_HTML
+        elif pm is None:
+            mark = WATERMARK_PLAIN
+        else:
+            return
+        if len(current) + len(WATERMARK_PLAIN) + 2 > limit:
+            return
+        setattr(method, field, f"{current}\n\n{mark}" if current else mark)
+
+
+# ---------------------------------------------------------------------------
+# Карточка мута с картинкой
+# ---------------------------------------------------------------------------
+MUTE_CARD_JPG_B64 = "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"
+_MUTE_CARD_FILE_ID: Optional[str] = None
+
+
+async def send_mute_card(
+    bot: Bot, bc_id: str, chat_id: int, caption: str, kb: InlineKeyboardMarkup
+) -> Message:
+    """Карточка «Вы замучены» с картинкой; если картинку отправить не вышло — обычный текст."""
+    global _MUTE_CARD_FILE_ID
+    photo: Any = None
+    with suppress(Exception):
+        photo = db.get_screen_photo("mute")  # своё фото из админки
+    if not photo:
+        photo = _MUTE_CARD_FILE_ID
+    attempts: list[Any] = [photo] if photo else []
+    attempts.append(BufferedInputFile(base64.b64decode(MUTE_CARD_JPG_B64), "mute.jpg"))
+    for pic in attempts:
+        try:
+            sent = await bot.send_photo(
+                chat_id=chat_id,
+                photo=pic,
+                caption=caption,
+                reply_markup=kb,
+                business_connection_id=bc_id,
+            )
+            if sent.photo and not isinstance(pic, str):
+                _MUTE_CARD_FILE_ID = sent.photo[-1].file_id
+            return sent
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(min(float(e.retry_after) + 0.2, 5.0))
+        except Exception as e:
+            logger.debug("Mute card photo failed: %s", e)
+    return await bot.send_message(
+        chat_id=chat_id, text=caption, reply_markup=kb, business_connection_id=bc_id
+    )
+
+
+def _mute_is_hard(row: Any) -> bool:
+    """Все муты жёсткие (флаг оставлен для совместимости со старой базой)."""
+    return True
+
+
+async def _hard_delete_sweeper(bot: Bot, bc_id: str, message_id: int) -> None:
+    """Фоновая добивалка: если удалить сообщение жёстко замученного не вышло — пробуем ещё минуту."""
+    for _ in range(20):
+        await asyncio.sleep(3.0)
+        try:
+            await bot.delete_business_messages(
+                business_connection_id=bc_id, message_ids=[message_id]
+            )
+            return
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(min(float(e.retry_after) + 0.2, 10.0))
+        except TelegramForbiddenError:
+            return
+        except TelegramBadRequest as e:
+            low = str(e).lower()
+            if "message_id_invalid" in low or "not found" in low or "message to delete" in low:
+                return
+        except Exception:
+            pass
+
+
+async def hard_delete_business_message(
+    bot: Bot, bc_id: str, message_id: int, hard: bool = False
+) -> bool:
+    """Жёсткое удаление сообщения замученного: повторы при флуд-лимите и сетевых ошибках."""
+    mark_self_deleted(bc_id, message_id)
+    attempts = MUTE_DELETE_ATTEMPTS + (4 if hard else 0)
+    for attempt in range(attempts):
+        try:
+            await bot.delete_business_messages(
+                business_connection_id=bc_id,
+                message_ids=[message_id],
+            )
+            return True
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(min(float(e.retry_after) + 0.2, 10.0))
+        except TelegramForbiddenError:
+            logger.warning("Mute: у бота нет доступа к удалению (bc=%s)", bc_id)
+            return False
+        except TelegramBadRequest as e:
+            low = str(e).lower()
+            if "message_id_invalid" in low or "not found" in low or "message to delete" in low:
+                return True  # уже удалено
+            await asyncio.sleep(0.35 * (attempt + 1))
+        except Exception as e:  # сеть, таймауты
+            logger.debug("Mute delete retry %s: %s", attempt + 1, e)
+            await asyncio.sleep(0.35 * (attempt + 1))
+    logger.warning("Mute: не удалось удалить сообщение %s (bc=%s)", message_id, bc_id)
+    if hard:
+        asyncio.create_task(_hard_delete_sweeper(bot, bc_id, message_id))
+    return False
+
+
+def partner_muted_owner(owner_id: int, chat_id: int) -> bool:
+    """True, если собеседник замутил владельца через daruv — антимут такой мут не пробивает."""
+    if ANTIMUTE_BEATS_DARUV_MUTE:
+        return False
+    try:
+        # у собеседника мут записан как (owner=собеседник, chat=владелец)
+        return db.get_mute(chat_id, owner_id) is not None
+    except Exception:
+        return False
+
+async def check_delete_rights(bot: Bot, bc_id: str) -> Optional[bool]:
+    """Есть ли у бота право удалять сообщения собеседников. None — не удалось выяснить."""
+    try:
+        conn = await bot.get_business_connection(business_connection_id=bc_id)
+    except Exception:
+        return None
+    rights = getattr(conn, "rights", None)
+    if rights is not None:
+        val = getattr(rights, "can_delete_all_messages", None)
+        if val is not None:
+            return bool(val)
+    return None
 
 
 @router.business_message()
@@ -7378,15 +8229,33 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     # А) СООБЩЕНИЕ ОТ СОБЕСЕДНИКА (НЕ ВЛАДЕЛЬЦА)
     # ------------------------------------------------------------------
     if sender.id != owner_id:
-        # 1. Проверяем активный мут — если замучен, мгновенно удаляем сообщение
+        # 1. Проверяем активный мут. Каждое новое сообщение замученного удаляется,
+        # включая повторно отправленные сообщения. Сам мут хранится в SQLite.
         mute = db.get_mute(owner_id, chat_id)
         if mute:
-            mark_self_deleted(bc_id, message.message_id)
-            with suppress(Exception):
-                await bot.delete_business_messages(
-                    business_connection_id=bc_id,
-                    message_ids=[message.message_id],
-                )
+            deleted = await hard_delete_business_message(
+                bot, bc_id, message.message_id, hard=_mute_is_hard(mute)
+            )
+            if not deleted:
+                # Не спамим владельцу предупреждениями, если Telegram отказал в удалении.
+                notice_key = (bc_id, chat_id)
+                now_ts = time.time()
+                last_notice = MUTE_FAILURE_NOTICE_COOLDOWN.get(notice_key, 0.0)
+                if now_ts - last_notice >= 600:
+                    MUTE_FAILURE_NOTICE_COOLDOWN[notice_key] = now_ts
+                    for old_key, old_ts in list(MUTE_FAILURE_NOTICE_COOLDOWN.items()):
+                        if now_ts - old_ts > 86400:
+                            MUTE_FAILURE_NOTICE_COOLDOWN.pop(old_key, None)
+                    with suppress(Exception):
+                        await bot.send_message(
+                            chat_id=owner_id,
+                            text=(
+                                "⚠ <b>Daruv не смог удалить сообщение в активном муте.</b>\n"
+                                "Проверь, что у подключённого бизнес-бота включено право "
+                                "<b>«Удалять полученные сообщения»</b>. Мут сохранён и "
+                                "попробует удалить следующие сообщения."
+                            ),
+                        )
             return
 
         # 2. Кэшируем сообщение собеседника для трекера «Удалёнки» и .editlog
@@ -7518,7 +8387,7 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                 )
 
             # Кэш для обхода чужого мута (.antimute)
-            if db.is_antimute_enabled(owner_id, chat_id):
+            if db.is_antimute_enabled(owner_id, chat_id) and not partner_muted_owner(owner_id, chat_id):
                 ctype, content, file_id = extract_message_payload(message)
                 ANTIMUTE_CACHE[(bc_id, message.message_id)] = {
                     "owner_id": owner_id,
@@ -7526,12 +8395,13 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                     "content_type": ctype,
                     "text": content,
                     "file_id": file_id,
+                    "entities": list((message.entities or message.caption_entities or [])),
                     "ts": time.time(),
                     "retries": 0,
                 }
                 # Очищаем старые записи из памяти (> 60 сек)
                 now_ts = time.time()
-                stale = [k for k, v in ANTIMUTE_CACHE.items() if now_ts - v["ts"] > 60]
+                stale = [k for k, v in ANTIMUTE_CACHE.items() if now_ts - v["ts"] > ANTIMUTE_WINDOW_SEC + 30]
                 for k in stale:
                     ANTIMUTE_CACHE.pop(k, None)
         return
@@ -7646,6 +8516,31 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     # ---------- .mute / .мут ----------
     if cmd in (".mute", ".мут"):
         await clean_cmd_msg()
+
+        # Не включаем мут, если не подтверждено право удалять входящие сообщения.
+        # Иначе пользователь увидел бы карточку «Вы замучены», хотя Bot API
+        # не позволит Daruv обеспечить это ограничение.
+        delete_rights = await check_delete_rights(bot, bc_id)
+        if delete_rights is not True:
+            if delete_rights is False:
+                rights_text = (
+                    "У Daruv нет права удалять полученные сообщения.\n"
+                    "Открой <i>Настройки → Telegram Business → Чат-боты</i> и включи "
+                    "<b>«Удалять полученные сообщения»</b>."
+                )
+            else:
+                rights_text = (
+                    "Не удалось проверить права Telegram Business.\n"
+                    "Мут не включён, чтобы не показывать ложное подтверждение. "
+                    "Проверь подключение Daruv и повтори команду."
+                )
+            with suppress(Exception):
+                await bot.send_message(
+                    chat_id=owner_id,
+                    text=f"⚠ <b>Мут не включён</b>\n{rights_text}",
+                )
+            return
+
         seconds, label = parse_duration(arg)
         until_ts = (int(time.time()) + seconds) if seconds > 0 else 0
 
@@ -7665,13 +8560,10 @@ async def on_business_message(message: Message, bot: Bot) -> None:
             f"───────────────\n"
             f"Ваши сообщения удаляются автоматически."
         )
-        sent = await bot.send_message(
-            chat_id=chat_id,
-            text=notice_text,
-            reply_markup=unmute_kb,
-            business_connection_id=bc_id,
-        )
-        db.set_mute(owner_id, chat_id, until_ts, sent.message_id)
+        # Мут включаем СРАЗУ, до отправки карточки — иначе сообщения проскакивают в этот зазор
+        db.set_mute(owner_id, chat_id, until_ts, None, hard=1)
+        sent = await send_mute_card(bot, bc_id, chat_id, notice_text, unmute_kb)
+        db.set_mute(owner_id, chat_id, until_ts, sent.message_id, hard=1)
         return
 
     # ---------- .unmute / .размут ----------
@@ -7987,7 +8879,10 @@ async def on_business_message(message: Message, bot: Bot) -> None:
 
         enabled = db.toggle_antimute(owner_id, chat_id)
         status_txt = (
-            "✦ <b>Anti-Mute включён.</b>\nЧужие авто-муты будут обходиться автоматически."
+            "✦ <b>Anti-Mute включён.</b>\nDaruv попытается восстановить отправленное тобой "
+            "сообщение, если Telegram пришлёт событие об его удалении. Это не гарантирует "
+            "доставку при блокировке собеседником, ограничениях Telegram или отсутствии "
+            "необходимых прав. Собственный мут Daruv остаётся приоритетным."
             if enabled
             else "○ <b>Anti-Mute выключен.</b>"
         )
@@ -8061,6 +8956,14 @@ async def on_edited_business_message(message: Message, bot: Bot) -> None:
     if sender.id == owner_id:
         return
 
+    # Жёсткий мут: правки сообщений замученного тоже удаляем
+    _mute_row = db.get_mute(owner_id, chat_id)
+    if _mute_row:
+        await hard_delete_business_message(
+            bot, bc_id, message.message_id, hard=_mute_is_hard(_mute_row)
+        )
+        return
+
     _, new_content, _ = extract_message_payload(message)
     cached = db.get_cached_message(bc_id, chat_id, message.message_id)
     old_content = cached["text_content"] if cached else ""
@@ -8121,8 +9024,26 @@ async def on_deleted_business_messages(event: BusinessMessagesDeleted, bot: Bot)
             am_item
             and has_plus
             and db.is_antimute_enabled(owner_id, chat_id)
-            and (time.time() - am_item["ts"] <= 20.0)
-            and am_item["retries"] < 2
+            and not partner_muted_owner(owner_id, chat_id)
+            and (time.time() - am_item["ts"] <= ANTIMUTE_WINDOW_SEC)
+            and am_item["retries"] >= ANTIMUTE_MAX_RETRIES
+        ):
+            with suppress(Exception):
+                await bot.send_message(
+                    chat_id=owner_id,
+                    text=(
+                        "⚠ <b>Anti-Mute не пробился</b>\n"
+                        "Сообщение удаляют снова и снова — жёсткий мут стоит на стороне собеседника."
+                    ),
+                )
+            continue
+        if (
+            am_item
+            and has_plus
+            and db.is_antimute_enabled(owner_id, chat_id)
+            and not partner_muted_owner(owner_id, chat_id)
+            and (time.time() - am_item["ts"] <= ANTIMUTE_WINDOW_SEC)
+            and am_item["retries"] < ANTIMUTE_MAX_RETRIES
         ):
             asyncio.create_task(_antimute_redeliver(bot, bc_id, am_item))
             continue
@@ -8236,63 +9157,74 @@ async def _send_deleted_notice(
 
 async def _antimute_redeliver(bot: Bot, bc_id: str, item: dict[str, Any]) -> None:
     """
-    Умный обход чужого бота-мута:
-    ждёт микропаузу, добавляет невидимый символ-разделитель и повторно
-    отправляет сообщение, чтобы обойти авто-удаление стороннего бота.
+    Жёсткий обход чужого мута: отправляет удалённое сообщение заново почти мгновенно,
+    с сохранением форматирования, каждый раз в другой «упаковке» (невидимые символы
+    в начале/конце), для всех типов вложений. Цепочка идёт, пока сообщение не удержится.
     """
-    await asyncio.sleep(0.9)
+    retries = int(item.get("retries", 0))
+    await asyncio.sleep(0.2 if retries == 0 else min(0.3 + 0.15 * retries, 2.5))
     chat_id = item["chat_id"]
+    owner_id = item.get("owner_id")
+    if owner_id and partner_muted_owner(owner_id, chat_id):
+        return  # мут от daruv сильнее — не пробиваем
     ctype = item["content_type"]
-    text = item["text"] or ""
+    raw_text = item["text"] or ""
     file_id = item["file_id"]
-    # Невидимый символ Word Joiner (\u2060) меняет хэш/строку без видимого мусора
-    bypass_text = f"\u2060{text}" if text else ""
+    entities = item.get("entities") or None
+    inv = ANTIMUTE_INVISIBLE[retries % len(ANTIMUTE_INVISIBLE)]
+    inv2 = ANTIMUTE_INVISIBLE[(retries * 2 + 1) % len(ANTIMUTE_INVISIBLE)]
 
-    try:
-        if ctype == "text" and bypass_text:
-            sent = await bot.send_message(
-                chat_id=chat_id,
-                text=bypass_text,
-                business_connection_id=bc_id,
-            )
-        elif ctype == "photo" and file_id:
-            sent = await bot.send_photo(
-                chat_id=chat_id,
-                photo=file_id,
-                caption=bypass_text or None,
-                business_connection_id=bc_id,
-            )
-        elif ctype == "voice" and file_id:
-            sent = await bot.send_voice(
-                chat_id=chat_id,
-                voice=file_id,
-                caption=bypass_text or None,
-                business_connection_id=bc_id,
-            )
-        elif ctype == "video" and file_id:
-            sent = await bot.send_video(
-                chat_id=chat_id,
-                video=file_id,
-                caption=bypass_text or None,
-                business_connection_id=bc_id,
-            )
-        elif ctype == "sticker" and file_id:
-            sent = await bot.send_sticker(
-                chat_id=chat_id,
-                sticker=file_id,
-                business_connection_id=bc_id,
-            )
-        else:
+    if entities:
+        # форматирование сохраняем через entities: символы только в конец (смещения не ломаются)
+        body = f"{raw_text}{inv}{inv2}" if raw_text else ""
+        text_kw: dict[str, Any] = {"parse_mode": None}
+        cap_kw: dict[str, Any] = {"parse_mode": None, "caption_entities": entities}
+        text_kw["entities"] = entities
+    else:
+        esc = html.escape(raw_text)
+        body = (f"{inv}{esc}{inv2}" if retries % 2 else f"{esc}{inv}") if esc else ""
+        text_kw = {}
+        cap_kw = {}
+    if not body:
+        cap_kw = {}
+    common = {"chat_id": chat_id, "business_connection_id": bc_id}
+
+    for attempt in range(3):
+        try:
+            if ctype == "text" and body:
+                sent = await bot.send_message(text=body, **text_kw, **common)
+            elif ctype == "photo" and file_id:
+                sent = await bot.send_photo(photo=file_id, caption=body or None, **cap_kw, **common)            elif ctype == "voice" and file_id:
+                sent = await bot.send_voice(voice=file_id, caption=body or None, **cap_kw, **common)
+            elif ctype == "video" and file_id:
+                sent = await bot.send_video(video=file_id, caption=body or None, **cap_kw, **common)
+            elif ctype == "video_note" and file_id:
+                sent = await bot.send_video_note(video_note=file_id, **common)
+            elif ctype == "audio" and file_id:
+                sent = await bot.send_audio(audio=file_id, caption=body or None, **cap_kw, **common)
+            elif ctype == "document" and file_id:
+                sent = await bot.send_document(document=file_id, caption=body or None, **cap_kw, **common)
+            elif ctype == "animation" and file_id:
+                sent = await bot.send_animation(animation=file_id, caption=body or None, **cap_kw, **common)
+            elif ctype == "sticker" and file_id:
+                sent = await bot.send_sticker(sticker=file_id, **common)
+            else:
+                return
+
+            # Запоминаем отправленное, чтобы обойти и повторное удаление
+            ANTIMUTE_CACHE[(bc_id, sent.message_id)] = {
+                **item,
+                "ts": time.time(),
+                "retries": retries + 1,
+            }
             return
-
-        # Сохраняем повторно отправленное сообщение с увеличенным счётчиком попыток
-        ANTIMUTE_CACHE[(bc_id, sent.message_id)] = {
-            **item,
-            "ts": time.time(),
-            "retries": item["retries"] + 1,
-        }
-    except Exception as e:
-        logger.debug("Anti-mute redeliver skipped: %s", e)
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(min(float(e.retry_after) + 0.2, 8.0))
+        except TelegramForbiddenError:
+            return
+        except Exception as e:
+            logger.debug("Anti-mute redeliver retry %s: %s", attempt + 1, e)
+            await asyncio.sleep(0.3 * (attempt + 1))
 
 
 # ============================================================================
@@ -8327,6 +9259,7 @@ async def main() -> None:
         token=BOT_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+    bot.session.middleware(DaruvWatermarkMiddleware())
 
     # Автоматически определяем актуальный @username бота
     me = await bot.get_me()
@@ -8346,6 +9279,7 @@ async def main() -> None:
         logger.warning("MINIAPP_URL не задан (нужен https://) — кнопки Mini App в боте скрыты.")
 
     scheduler_task = asyncio.create_task(pack_scheduler_loop(bot))
+    backup_task = asyncio.create_task(auto_backup_loop(bot))
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(router)
 
@@ -8356,6 +9290,9 @@ async def main() -> None:
         await dp.start_polling(bot, allowed_updates=allowed)
     finally:
         scheduler_task.cancel()
+        backup_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await backup_task
         if miniapp_server is not None:
             miniapp_server.shutdown()
             miniapp_server.server_close()
