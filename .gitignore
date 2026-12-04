@@ -1,0 +1,17 @@
+# Runtime SQLite databases
+daruv.db
+daruv.db-wal
+daruv.db-shm
+daruv_bot.db
+daruv_bot.db-wal
+daruv_bot.db-shm
+
+# Database backups and uploaded media
+daruv_backups/
+backups/
+daruv_music/
+
+# Python runtime files
+__pycache__/
+*.py[cod]
+*.log
