@@ -2057,7 +2057,8 @@ def build_commands_base() -> tuple[str, InlineKeyboardMarkup]:
         "<b>🎄 Новый год</b>\n"
         "<blockquote><code>.snow</code> — снегопад · <code>.tree</code> — ёлка с гирляндой\n"
         "<code>.gift</code> — случайный подарок · <code>.ny</code> — сколько до Нового года</blockquote>\n"
-        "<b>🔥 Жёсткие анимации</b>\n"        "<blockquote><code>.ufo</code> — НЛО крадёт корову · <code>.shark</code> — акула\n"
+        "<b>🔥 Жёсткие анимации</b>\n"
+        "<blockquote><code>.ufo</code> — НЛО крадёт корову · <code>.shark</code> — акула\n"
         "<code>.tornado</code> — торнадо · <code>.disco</code> — дискотека</blockquote>\n"
         "<b>💗 Для двоих</b>\n"
         "<blockquote expandable><code>.confess [имя]</code> — признание\n"
@@ -5114,7 +5115,8 @@ async def schedule_secret_delete(
     await asyncio.sleep(delay_sec)
     mark_self_deleted(bc_id, message_id)
     with suppress(Exception):
-        await bot.delete_business_messages(            business_connection_id=bc_id,
+        await bot.delete_business_messages(
+            business_connection_id=bc_id,
             message_ids=[message_id],
         )
 
@@ -6120,7 +6122,8 @@ async def pack_scheduler_loop(bot: Bot) -> None:
                             )
                     await _pk_dm(bot, b["owner_id"], f"◈ <b>День рождения: {html.escape(name)}</b>\nПоздравление отправлено.")
 
-            if today != last_day:  # раз в сутки чистим старую статистику                last_day = today
+            if today != last_day:  # раз в сутки чистим старую статистику
+                last_day = today
                 old = datetime.utcfromtimestamp(time.time() - 60 * 86400).strftime("%Y-%m-%d")
                 db.conn.execute("DELETE FROM pk_stats WHERE day < ?", (old,))
                 db.conn.commit()
@@ -9117,7 +9120,8 @@ async def _antimute_redeliver(bot: Bot, bc_id: str, item: dict[str, Any]) -> Non
             if ctype == "text" and body:
                 sent = await bot.send_message(text=body, **text_kw, **common)
             elif ctype == "photo" and file_id:
-                sent = await bot.send_photo(photo=file_id, caption=body or None, **cap_kw, **common)            elif ctype == "voice" and file_id:
+                sent = await bot.send_photo(photo=file_id, caption=body or None, **cap_kw, **common)
+            elif ctype == "voice" and file_id:
                 sent = await bot.send_voice(voice=file_id, caption=body or None, **cap_kw, **common)
             elif ctype == "video" and file_id:
                 sent = await bot.send_video(video=file_id, caption=body or None, **cap_kw, **common)
