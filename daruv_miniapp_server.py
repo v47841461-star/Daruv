@@ -61,7 +61,7 @@ prepare_storage(STORAGE, allow_create=False)
 
 
 MINI_APP_HTML: str = r"""<!DOCTYPE html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a0e12"><title>Daruv</title><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#10161b"><title>Daruv</title><script src="https://telegram.org/js/telegram-web-app.js"></script><style>
 
 :root{--pink:#ff2478;--pink2:#ff6fa8;--t:#fff;--t2:rgba(235,235,245,.64);--t3:rgba(235,235,245,.38);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--f:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Segoe UI",Roboto,sans-serif;--m:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -223,44 +223,145 @@ button{appearance:none;-webkit-appearance:none}button:disabled{opacity:.55;curso
 @media(max-width:360px){.shell{padding-left:12px;padding-right:12px}.ch{gap:9px;padding-left:12px;padding-right:12px}.command-open{gap:9px}.cn{font-size:14px}.ic{width:38px;height:38px}.cs{font-size:12px}.tag{padding-left:6px;padding-right:6px}.storage-metrics span{font-size:10px}.sbt{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}html.lite *{animation:none!important;transition:none!important}html.paused *{animation-play-state:paused!important}@media(prefers-contrast:more){:root{--t2:#d4dfe8;--t3:#afc0cd}.glass{border-color:rgba(225,243,255,.32)}}
 
-.glass{background:linear-gradient(145deg,rgba(185,211,228,.17),rgba(40,57,69,.19) 48%,rgba(13,20,27,.38));backdrop-filter:blur(24px) saturate(160%);-webkit-backdrop-filter:blur(24px) saturate(160%);border:1px solid rgba(220,239,250,.22);box-shadow:inset 0 1px 1px rgba(255,255,255,.32),inset 0 -1px 2px rgba(255,255,255,.08),0 8px 26px rgba(0,0,0,.22)}.auto-toggle input{appearance:none;-webkit-appearance:none;width:50px;height:30px;border-radius:20px;background:#46525d;position:relative;transition:background .25s}.auto-toggle input:after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:white;box-shadow:0 2px 6px #0005;transition:transform .25s}.auto-toggle input:checked{background:var(--pink)}.auto-toggle input:checked:after{transform:translateX(20px)}.auto-toggle{justify-content:space-between;flex-direction:row-reverse}.auto-panel textarea,.auto-panel select{background:rgba(10,18,26,.36)}.btn:active{transform:scale(.97)}.btn{transition:transform .2s}.home-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.home-head h4{margin:0;font-size:21px}
 
-/* Daruv palette: charcoal, cool steel and the logo's raspberry accent.
-   Floating navigation and toggles carry the strongest optical glass effects. */
-:root{--pink:#ff2478;--pink2:#ff80b5;--t2:rgba(235,242,248,.72)}
-.aurora{background:radial-gradient(ellipse at 10% 12%,#354955 0%,transparent 42%),radial-gradient(ellipse at 90% 60%,#442132 0%,transparent 50%),linear-gradient(145deg,#17232b,#0a0e12 70%)}
-.aurora i:nth-child(1){background:radial-gradient(circle,#ff247844,transparent 65%)}
-.aurora i:nth-child(2){background:radial-gradient(circle,#789bad44,transparent 67%)}
-.home-brand{display:flex;align-items:center;gap:14px;margin:12px 0 22px}
-.home-brand img{width:64px;height:64px;filter:drop-shadow(0 6px 12px #0007)}
-.home-kicker{font-size:10px;font-weight:650;letter-spacing:.13em;color:var(--t2);margin:0 0 4px}
-.home-brand h1{font-size:39px;font-weight:730;letter-spacing:-.05em;line-height:1}
-#home-auto,.home-style{padding:18px;border-radius:32px}
-#home-auto .auto-toggle{min-height:54px;padding:8px 0;margin:0;border-bottom:1px solid #e0efff16}
-#home-auto .home-note{font-size:11.5px;line-height:1.55;color:var(--t2);margin:6px 0 12px}
-#home-auto textarea{min-height:104px}
-.home-head h4{font-size:22px;letter-spacing:-.025em}
-.home-head p{margin:4px 0 0}
-.style-orb{width:49px;height:49px;display:grid;place-items:center;border-radius:18px;font-size:23px;font-weight:750;background:linear-gradient(140deg,#e7f3ff36,#a7c7d91a);border:1px solid #ebf8ff55;box-shadow:inset 0 1px 2px #fff4}
-.tabs{grid-template-columns:repeat(4,1fr);height:68px;isolation:isolate;background:linear-gradient(140deg,rgba(176,207,225,.22),rgba(22,35,45,.28));backdrop-filter:blur(32px) saturate(180%);-webkit-backdrop-filter:blur(32px) saturate(180%);box-shadow:inset 0 1px 1px #fff5,inset 0 -1px 1px #c0e0ff22,0 12px 35px #0006}
-.tabs .ind{width:calc((100% - 12px)/4);background:linear-gradient(150deg,#ff8fbe80,#ff247845 52%,#e0eaff16);border:1px solid #ffd1e562;box-shadow:inset 0 1px 2px #fff8,0 2px 18px #ff247833}
-.tabs button{font-size:10.5px}
-.auto-toggle input{flex-shrink:0;box-shadow:inset 0 1px 2px #fff3;border:1px solid #ffffff30}
-.auto-toggle input:checked{box-shadow:inset 0 1px 2px #ffdce988,0 0 14px #ff24783b}
-.auto-toggle input:after{top:2px;left:2px}
-.btn.ghost{backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
-#home-auto .btn,#home-style-open{justify-content:center;gap:12px}
-@media(max-width:360px){.tabs button{font-size:10px}.home-head h4{font-size:19px}}
+/* Mobile-first Daruv: silver graphite materials, raspberry accents.
+   Reserve the optical glass effect for navigation and controls. */
+:root{
+ --pink:#ef397c;--pink2:#ff8db7;--t:#f5f7fa;--t2:#b5bec8;--t3:#85919e;
+ --st:max(env(safe-area-inset-top,0px),calc(var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)));
+ --sb:max(env(safe-area-inset-bottom,0px),calc(var(--tg-safe-area-inset-bottom,0px) + var(--tg-content-safe-area-inset-bottom,0px)));
+ --sl:max(env(safe-area-inset-left,0px),var(--tg-safe-area-inset-left,0px),var(--tg-content-safe-area-inset-left,0px));
+ --sr:max(env(safe-area-inset-right,0px),var(--tg-safe-area-inset-right,0px),var(--tg-content-safe-area-inset-right,0px));
+ --page:#10161b;--surface:#202931;--line:rgba(207,223,236,.12);--nav-h:64px;
+}
+html,body{background:var(--page);min-height:100%;width:100%;overscroll-behavior-x:none}
+.aurora{background:radial-gradient(ellipse at 18% 0%,#34424e 0%,transparent 53%),radial-gradient(ellipse at 100% 32%,#482b3d 0%,transparent 37%),linear-gradient(160deg,#1c252d,#10161b 65%);}
+.aurora i{display:none}
+.shell{width:100%;max-width:480px;padding:calc(var(--st) + 10px) max(16px,calc(var(--sr) + 12px)) calc(var(--sb) + var(--nav-h) + 28px) max(16px,calc(var(--sl) + 12px));}
+.shell section{min-width:0}
+#p-cmd>h1,#p-chats>h1{font-size:30px;font-weight:720;letter-spacing:-.045em;margin:12px 0 4px}
+.sub{font-size:13px;margin:0 0 18px;line-height:1.45}
+.glass{background:linear-gradient(150deg,rgba(51,64,76,.77),rgba(29,38,47,.88));border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.075),0 5px 16px #00000014;backdrop-filter:none;-webkit-backdrop-filter:none}
+.home-brand{display:flex;align-items:center;gap:12px;margin:4px 0 18px;padding:0;min-height:54px}
+.home-brand img{width:49px;height:49px;object-fit:contain;filter:drop-shadow(0 3px 8px #0005)}
+.home-identity{flex:1;min-width:0}
+.home-brand h1{font-size:29px;font-weight:760;letter-spacing:-.052em;line-height:1.05;margin:0 0 3px}
+.home-kicker{font-size:12px;color:var(--t2);margin:0;line-height:1.25}
+.mus{position:relative;inset:auto;width:44px;height:44px;flex:none;box-shadow:inset 0 1px 1px #fff3,0 3px 10px #0002;background:linear-gradient(160deg,#f3f8ff20,#cad8e008);border:1px solid #e8f4ff24;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.mus.play{color:var(--pink2);box-shadow:inset 0 1px 1px #fff3}
+.mus:not(.play)::after{width:19px;height:1.5px}
+.home-caption{font-size:11px;font-weight:650;letter-spacing:.085em;text-transform:uppercase;color:var(--t2);margin:20px 4px 8px}
+#home-auto{padding:0;margin:0;border-radius:25px;overflow:hidden}
+.home-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0;padding:16px 15px 13px}
+.home-head h4{font-size:18px;font-weight:690;letter-spacing:-.025em;margin:0}
+.home-state{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:11px;font-weight:600;color:var(--t2);white-space:nowrap}
+.home-state i{width:7px;height:7px;border-radius:50%;background:#7d8893}
+.home-state.on{color:#8fe0aa}
+.home-state.on i{background:#77d59b;box-shadow:0 0 8px #77d59b55}
+.home-rows{padding:0 14px}
+#home-auto .auto-toggle{display:flex;flex-direction:row;justify-content:space-between;align-items:center;gap:10px;min-height:54px;margin:0;padding:8px 0;border-top:1px solid var(--line);border-bottom:0;font-size:14px;cursor:pointer}
+.home-row-text{flex:1;min-width:0;line-height:1.25}
+.home-row-text strong{display:block;font-weight:560}
+.home-row-text small{display:block;color:var(--t2);font-size:11.5px;margin:3px 0 0;line-height:1.35}
+.auto-toggle{justify-content:space-between;flex-direction:row-reverse}
+.auto-toggle input{appearance:none;-webkit-appearance:none;display:block;width:48px;height:29px;border:1px solid #edf5ff20;border-radius:17px;background:#11171e;position:relative;flex:none;box-shadow:inset 0 1px 3px #0005;transition:background .22s ease,border-color .22s ease;cursor:pointer;margin:0}
+.auto-toggle input:after{content:"";position:absolute;top:2px;left:2px;width:23px;height:23px;border-radius:50%;background:linear-gradient(150deg,#fff,#e1e6ed);box-shadow:0 2px 6px #0005,inset 0 1px 1px #fff;transition:transform .28s cubic-bezier(.22,.85,.25,1)}
+.auto-toggle input:checked{background:linear-gradient(160deg,#fc70a5,#d82465);border-color:#ffb6d05c;box-shadow:inset 0 1px 2px #ffd5e66b}
+.auto-toggle input:checked:after{transform:translateX(19px)}
+.auto-toggle input:focus-visible{outline:2px solid #ffb6d0;outline-offset:3px}
+.home-editor{padding:11px 14px 14px;border-top:1px solid var(--line)}
+.home-editor label{font-size:12px;font-weight:560;color:var(--t2);margin:0 0 7px}
+.auto-panel textarea,.auto-panel select,.auto-panel .inp{background:rgba(8,13,18,.28);border:1px solid #dfeaf51d;border-radius:13px;color:var(--t);font-size:16px}
+#home-auto textarea{display:block;min-height:62px;height:66px;resize:vertical;max-height:180px;padding:10px 11px;font-size:16px;line-height:1.35;margin:0}
+.home-actions{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
+.home-save-status{flex:1;min-width:0;font-size:11px;color:var(--t2);line-height:1.4}
+.btn{height:auto;min-height:46px;border-radius:17px;font-size:14px;font-weight:650;padding:11px 15px;background:linear-gradient(160deg,#f45d94,#d72b6b);border:1px solid #ffb2ce45;box-shadow:inset 0 1px 0 #ffdae64d,0 3px 10px #be22552b;transition:transform .18s ease,background .18s ease}
+.btn:active{transform:scale(.97)}
+.btn.ghost{color:var(--t);background:#dcecff0b;border:1px solid #dcecff1f;box-shadow:inset 0 1px 0 #ffffff0f;backdrop-filter:none;-webkit-backdrop-filter:none}
+.btn:disabled{opacity:.55;cursor:default}
+.btn.sm,#home-save{min-height:44px;height:auto;font-size:13px;padding:8px 15px}
+#home-save{width:auto;margin:0;border-radius:14px;flex:none}
+.home-loading,.home-error{padding:16px}
+.home-loading h4,.home-error h4{font-size:18px;margin:0 0 6px}
+.home-error p{margin:0 0 9px}
+.home-more{border-radius:24px;padding:0;margin:0;overflow:hidden}
+.quick-row{display:flex;align-items:center;gap:11px;width:100%;text-align:left;background:none;border:0;padding:12px 13px;min-height:59px;font:inherit;color:var(--t)}
+.quick-row+.quick-row{border-top:1px solid var(--line)}
+.quick-row:active{background:#e2edfa0c}
+.quick-icon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:11px;color:var(--pink2);background:linear-gradient(150deg,#ff87b323,#a8265c1a);border:1px solid #ff9ec125}
+.quick-row:nth-child(2) .quick-icon{color:#dbe5ed;background:linear-gradient(150deg,#ecf5ff1c,#b3c2d108);border-color:#dbe5ef1f}
+.quick-text{flex:1;min-width:0}
+.quick-text b{display:block;font-size:14px;font-weight:610;line-height:1.2}
+.quick-text small{display:block;color:var(--t2);font-size:11.5px;line-height:1.3;margin-top:3px}
+.quick-chevron{color:var(--t3);display:grid;place-items:center;width:20px;flex:none}
+.tabs{position:fixed;left:max(calc(var(--sl) + 12px),calc(50% - 224px));right:max(calc(var(--sr) + 12px),calc(50% - 224px));bottom:calc(var(--sb) + 8px);height:var(--nav-h);padding:5px;border-radius:32px;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;isolation:isolate;border:1px solid #e2efff30;background:linear-gradient(145deg,rgba(179,197,215,.18),rgba(36,48,62,.64) 42%,rgba(24,32,41,.74));backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%);box-shadow:inset 0 1px 1px #ffffff38,inset 0 -1px 1px #e3efff1f,0 6px 24px #0005}
+.tabs .ind{left:5px;top:5px;bottom:5px;width:calc((100% - 10px)/4);border-radius:27px;background:linear-gradient(150deg,#dbe7f320,#c6d6e71c);border:1px solid #dceaff29;box-shadow:inset 0 1px 1px #ffffff35;transition:transform .34s cubic-bezier(.22,.8,.25,1)}
+.tabs button{min-width:0;min-height:44px;gap:4px;line-height:1.15;padding:2px 1px;font-size:10px;font-weight:550;letter-spacing:-.015em;white-space:nowrap;color:#c0c9d1;border-radius:26px}
+.tabs button svg{width:21px;height:21px;stroke-width:1.8}
+.tabs button.on{color:#ff9ac1;font-weight:680}
+.tabs button.on svg{stroke-width:2}
+.tabs button:active{transform:scale(.94)}
+.card,.row{border-radius:19px;margin-bottom:7px}
+.ch{padding:10px 11px;gap:8px}
+.command-open{gap:9px}
+.ic,.ic.pl{width:35px;height:35px;border-radius:11px;background:#e7f2ff0d;border-color:#e7f2ff19;box-shadow:none;color:#b9c9d8}
+.ic.pl{color:#ff91bb;background:#ed4f8920;border-color:#ff96b52c}
+.cn{font-size:14px;font-weight:640;gap:5px}
+.cs{font-size:12px;line-height:1.35}
+.tag{font-size:9px;padding:2px 6px}
+.cp{width:44px;height:44px;min-width:44px;background:transparent;border-color:transparent;color:#b9c6d3}
+.cp:active{background:#c9e6ff18}
+.search input{height:44px;border-radius:15px;background:#0c141b55;font-size:16px}
+.seg{padding:3px;border-radius:15px;margin-bottom:15px;box-shadow:none;background:#dce9f50b}
+.seg button{height:40px;border-radius:12px;font-size:12px}
+.seg button.on,.seg button.on.pl{background:#dce9f522;color:#f5f7fa;border:1px solid #e2eaff22;box-shadow:inset 0 1px 0 #fff2}
+.seg button.on.pl{color:var(--pink2)}
+.gt{font-size:11px;margin:16px 5px 7px;letter-spacing:.06em}
+.pf{padding:22px;border-radius:26px}
+.pf .av{width:80px;height:80px;box-shadow:0 0 0 2px #dce9f522}
+.sb,.stat{border-radius:21px}
+.sb{padding:15px}
+.view{background:var(--page)}
+.vh{margin:calc(var(--st) + 5px) 10px 0;padding:8px 10px;border-radius:20px;min-height:58px}
+.back{width:44px;height:44px;box-shadow:inset 0 1px 0 #fff2}
+.ov{background:#05090db5}
+.sheet{max-width:480px;max-height:calc(100vh - var(--st) - 16px);max-height:calc(100dvh - var(--st) - 16px);border-radius:27px 27px 0 0;padding:10px max(16px,calc(var(--sr) + 12px)) calc(var(--sb) + 16px) max(16px,calc(var(--sl) + 12px));background:linear-gradient(150deg,#2b3640,#182029 65%)!important;box-shadow:0 -8px 30px #0004;overscroll-behavior:contain}
+.sheet:before{content:"";display:block;width:32px;height:4px;background:#d9e3ed47;border-radius:8px;margin:0 auto 15px}
+.sheet h3{font-size:20px;font-weight:680;letter-spacing:-.025em;margin:0 0 6px}
+.sheet>.mut{font-size:12px;margin-bottom:12px}
+.sheet .auto-panel{border-radius:19px;padding:13px;margin:10px 0}
+.style-sheet-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
+.style-sheet-title h3{margin:0;text-align:left}
+.sheet-done{flex:none;min-height:44px;padding:0 13px;border-radius:15px;background:#eaf1ff13;border:1px solid #eaf1ff1f;color:var(--pink2);font-size:14px;font-weight:650}
+.style-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0 15px}
+.style-choice{min-height:44px;min-width:0;white-space:normal;overflow-wrap:anywhere;border-radius:13px;border:1px solid #dce9f51f;background:#dce9f50a;color:var(--t2);font-size:13px;font-weight:550;padding:9px 10px;text-align:left}
+.style-choice[aria-pressed=true]{color:#ff9ec3;background:#e73a7720;border-color:#ff8db75e;box-shadow:inset 0 1px 0 #ffd2e318}
+.style-editor{padding:0;margin:0}
+.style-editor label{font-size:12px;color:var(--t2);margin:10px 0 6px}
+.style-editor textarea{height:86px}
+.style-editor .auto-result{border-radius:13px;font-size:15px;min-height:49px;background:#dce9f50a}
+.style-editor .btn{margin-top:13px}
+@media(max-width:600px){
+ body:has(input:not([type=checkbox]):not([type=radio]):focus) .tabs,body:has(textarea:focus) .tabs{visibility:hidden;transform:translateY(calc(90px + var(--sb)))}
+}
+@media(max-width:360px){.shell{padding-left:max(11px,calc(var(--sl) + 8px));padding-right:max(11px,calc(var(--sr) + 8px))}.home-brand{margin-bottom:14px}.home-head{padding-left:12px;padding-right:12px}.home-rows,.home-editor{padding-left:12px;padding-right:12px}.home-row-text strong{font-size:13px}.home-row-text small{font-size:11px}.tabs{left:max(8px,calc(var(--sl) + 6px));right:max(8px,calc(var(--sr) + 6px))}.tabs button{font-size:9.5px}.tabs button svg{width:20px;height:20px}}
+@media(max-height:690px){.home-brand{margin-bottom:12px}.home-caption{margin-top:14px}.home-head{padding-top:12px;padding-bottom:10px}#home-auto .auto-toggle{min-height:50px}.quick-row{min-height:54px;padding-top:9px;padding-bottom:9px}}
+@media(prefers-reduced-transparency:reduce){.tabs,.mus{backdrop-filter:none;-webkit-backdrop-filter:none;background:#27323d}}
+html.lite .tabs,html.lite .mus{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
 </style></head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i></div>
 <audio id="bgm" loop preload="none"></audio>
-<button class="mus glass hidden" id="mus" aria-label="Включить музыку" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
 <main class="shell" id="shell">
   <section id="p-home" aria-labelledby="home-title">
-    <div class="brand home-brand"><img class="lg" alt="Daruv" width="64" height="64"><div><p class="home-kicker">ТВОЙ ЛИЧНЫЙ ПОМОЩНИК</p><h1 id="home-title">Daruv</h1></div></div>
-    <section class="auto-panel glass" id="home-auto"><h4>Автоответчик</h4><p class="mut">Загрузка настроек…</p></section>
-    <section class="auto-panel glass home-style"><div class="home-head"><div><h4>Стиль сообщения</h4><p class="mut">Выбирай стиль без ИИ и команд</p></div><span class="style-orb" aria-hidden="true">Aa</span></div><button class="btn ghost w" id="home-style-open" data-style-open="1">Выбрать стиль <span aria-hidden="true">›</span></button></section>
+    <header class="brand home-brand"><img class="lg" alt="" width="49" height="49"><div class="home-identity"><h1 id="home-title">Daruv</h1><p class="home-kicker">Личный помощник</p></div><button class="mus glass hidden" id="mus" aria-label="Включить музыку" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button></header>
+    <section class="auto-panel glass" id="home-auto" aria-label="Автоответчик"><div class="home-loading"><h4>Автоответчик</h4><p class="mut">Загрузка настроек…</p></div></section>
+    <div class="home-caption">Инструменты</div>
+    <section class="glass home-more" aria-label="Инструменты">
+      <button class="quick-row" data-auto-open="1"><span class="quick-icon" data-icon="sparkles" aria-hidden="true"></span><span class="quick-text"><b>Daruv AI и автоответы</b><small>Дополнительные настройки</small></span><span class="quick-chevron" data-icon="next" aria-hidden="true"></span></button>
+      <button class="quick-row" id="home-style-open" data-style-open="1"><span class="quick-icon" data-icon="type" aria-hidden="true"></span><span class="quick-text"><b>Стиль сообщения</b><small id="home-style-label">Выбрать стиль без ИИ</small></span><span class="quick-chevron" data-icon="next" aria-hidden="true"></span></button>
+    </section>
   </section>
   <section id="p-cmd" class="hidden" aria-labelledby="cmd-title">
     <h1 id="cmd-title">Команды</h1><p class="sub">Только полезные инструменты</p>
@@ -395,7 +496,7 @@ function renderCmds(){
     if(!items.length)return;
     out+='<div class="gt"><span>'+esc(G[g])+'</span><b>'+items.length+'</b></div>';
     items.forEach(function(c){var pl=!!c[5],id=c[1],cmd=id.split(' ')[0],open=OPEN===id,domid='detail-'+cmd.slice(1);
-      out+='<article class="card glass'+(open?' open':'')+'"><div class="ch"><button class="command-open" data-o="'+esc(id)+'" aria-expanded="'+open+'" aria-controls="'+domid+'"><span class="ic'+(pl?' pl':'')+'" aria-hidden="true">'+(pl?'✦':'›_')+'</span><span class="ci"><span class="cn">'+esc(id)+'<span class="tag'+(pl?' pl':'')+'">'+(pl?'PLUS':esc(c[2]))+'</span></span><span class="cs" style="display:block">'+esc(c[3])+'</span></span></button><button class="cp" data-c="'+esc(cmd)+'" aria-label="Скопировать '+esc(cmd)+'">'+icon('copy',17)+'</button></div><div class="cb" id="'+domid+'"><div class="chips">'+c[4].map(function(e){return '<button class="chip" data-c="'+esc(e)+'" aria-label="Скопировать пример: '+esc(e)+'">'+esc(e)+'</button>'}).join('')+'</div><div class="al">Также: <code>'+esc(c[2])+'</code>'+(pl?' · доступно с Daruv Plus':' · бесплатно')+'</div></div></article>';
+      out+='<article class="card glass'+(open?' open':'')+'"><div class="ch"><button class="command-open" data-o="'+esc(id)+'" aria-expanded="'+open+'" aria-controls="'+domid+'"><span class="ic'+(pl?' pl':'')+'" aria-hidden="true">'+icon(({mod:'shield',dl:'download',auto:'clock',privacy:'lock',tools:'sliders',txt:'type',fun:'heart',fx:'sparkles'})[g]||'grid',18)+'</span><span class="ci"><span class="cn">'+esc(id)+'<span class="tag'+(pl?' pl':'')+'">'+(pl?'PLUS':esc(c[2]))+'</span></span><span class="cs" style="display:block">'+esc(c[3])+'</span></span></button><button class="cp" data-c="'+esc(cmd)+'" aria-label="Скопировать '+esc(cmd)+'">'+icon('copy',17)+'</button></div><div class="cb" id="'+domid+'"><div class="chips">'+c[4].map(function(e){return '<button class="chip" data-c="'+esc(e)+'" aria-label="Скопировать пример: '+esc(e)+'">'+esc(e)+'</button>'}).join('')+'</div><div class="al">Также: <code>'+esc(c[2])+'</code>'+(pl?' · доступно с Daruv Plus':' · бесплатно')+'</div></div></article>';
     });
   });
   $('list').innerHTML=out||empty('search','Ничего не найдено','Попробуй другое слово или переключи доступность команд.');
@@ -549,41 +650,54 @@ $('aq').addEventListener('input',function(){clearTimeout(this.h);this.h=setTimeo
 document.querySelectorAll('img.lg').forEach(function(i){i.src=LOGO});
 document.querySelectorAll('[data-icon]').forEach(function(i){i.innerHTML=icon(i.dataset.icon,18)});
 try{if((navigator.deviceMemory&&navigator.deviceMemory<=2)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=2))document.documentElement.classList.add('lite')}catch(e){}
-try{tg.ready();tg.expand();tg.setHeaderColor('#0a0e12');tg.setBackgroundColor('#0a0e12');tg.disableVerticalSwipes&&tg.disableVerticalSwipes();tg.BackButton.onClick(function(){if($('ov').firstChild)closeSheet();else closeChat()})}catch(e){}
+try{tg.ready();tg.expand();tg.setHeaderColor('#10161b');tg.setBackgroundColor('#10161b');if(tg.setBottomBarColor)tg.setBottomBarColor('#10161b');tg.disableVerticalSwipes&&tg.disableVerticalSwipes();tg.BackButton.onClick(function(){if($('ov').firstChild)closeSheet();else closeChat()})}catch(e){}
 var HOME_SEQ=0;
-renderCmds();loadMe();loadHomeAuto();
+renderCmds();loadMe();syncStyleLabel();loadHomeAuto();
+function homeToggle(id,on,title,detail){
+  return '<label class="auto-toggle" for="'+id+'"><span class="home-row-text"><strong>'+esc(title)+'</strong><small>'+esc(detail)+'</small></span><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'></label>';
+}
 function loadHomeAuto(){
   var el=$('home-auto'),req=++HOME_SEQ;
   api('/api/auto').then(function(d){
     if(req!==HOME_SEQ)return;
     var m=d.mode||{},active=d.afk||m.inactive||m.delayed;
-    el.innerHTML='<div class="home-head"><div><h4>Автоответчик</h4><span class="mut">Daruv Plus</span></div><span class="pill '+(active?'on':'')+'">'+(active?'Активен':'Выключен')+'</span></div>'+
-      autoCheck('home-afk',d.afk,'Включить сейчас (AFK)')+
-      autoCheck('home-inactive',m.inactive,'Когда меня нет')+'<p class="home-note">После 10 минут без исходящих сообщений в подключённых чатах. Telegram не сообщает боту точный онлайн-статус.</p>'+
-      autoCheck('home-delay',m.delayed,'Не отвечаю 5 минут')+'<p class="home-note">Ответит через 5 минут после первого входящего сообщения, если ты не написал в этот чат. Не повторяет ответ до твоего сообщения.</p>'+
-      '<label for="home-text">Текст автоответа</label>'+autoArea('home-text',d.afk?d.afk_text:m.text,500,'Сейчас занят, отвечу позже.')+
-      '<button class="btn sm w" id="home-save">Сохранить</button><button class="btn ghost sm w" data-auto-open="1">AI и другие автоответы <span aria-hidden="true">›</span></button><p class="home-note">AFK, отсутствие и таймер имеют приоритет над дополнительными автоответами.</p>';
-    $('home-save').onclick=function(){
-      var b=this;b.disabled=true;
-      post('/api/auto',{section:'home',manual:$('home-afk').checked,inactive:$('home-inactive').checked,delayed:$('home-delay').checked,text:$('home-text').value})
-      .then(function(){toast('Настройки сохранены');loadHomeAuto()}).catch(function(){toast('Не удалось сохранить');b.disabled=false})
+    el.innerHTML='<div class="home-head"><h4>Автоответчик</h4><span class="home-state '+(active?'on':'')+'"><i></i><span>'+ (active?'Активен':'Выключен')+'</span></span></div>'+
+      '<div class="home-rows">'+
+      homeToggle('home-afk',d.afk,'Сейчас занят','Ручной режим AFK')+
+      homeToggle('home-inactive',m.inactive,'Когда меня нет','10 мин без исходящих сообщений')+
+      homeToggle('home-delay',m.delayed,'Не отвечаю 5 минут','Автоответ, если не написал в чат')+'</div>'+
+      '<div class="home-editor"><label for="home-text">Текст автоответа</label>'+autoArea('home-text',d.afk?d.afk_text:m.text,500,'Сейчас занят, отвечу позже.')+
+      '<div class="home-actions"><span class="home-save-status" id="home-save-status" role="status">Настройки сохранены</span><button class="btn" id="home-save">Сохранить</button></div></div>';
+    var fields=['home-afk','home-inactive','home-delay','home-text'].map($);
+    var b=$('home-save'),status=$('home-save-status');
+    function current(){return {section:'home',manual:fields[0].checked,inactive:fields[1].checked,delayed:fields[2].checked,text:fields[3].value}}
+    var saved=JSON.stringify(current());b.disabled=true;
+    function dirty(){var changed=JSON.stringify(current())!==saved;b.disabled=!changed;status.textContent=changed?'Есть изменения':'Настройки сохранены'}
+    fields.forEach(function(f){f.addEventListener('input',dirty);f.addEventListener('change',dirty)});
+    b.onclick=function(){
+      var payload=current();b.disabled=true;fields.forEach(function(f){f.disabled=true});status.textContent='Сохраняю…';
+      post('/api/auto',payload).then(function(){if(req===HOME_SEQ){hap();toast('Сохранено');loadHomeAuto()}}).catch(function(){if(req!==HOME_SEQ)return;fields.forEach(function(f){f.disabled=false});b.disabled=false;status.textContent='Не удалось сохранить';toast('Попробуй ещё раз')})
     };
-  }).catch(function(status){if(req!==HOME_SEQ)return;el.innerHTML='<h4>Автоответчик</h4><p class="mut">'+(status===403?'Для автоответов нужен Daruv Plus.':'Открой Mini App через Telegram или повтори загрузку.')+'</p><button class="btn ghost w" id="home-retry">'+(status===403?'Открыть Daruv Plus':'Повторить')+'</button>';$('home-retry').onclick=status===403?showPlans:loadHomeAuto})
+  }).catch(function(status){if(req!==HOME_SEQ)return;el.innerHTML='<div class="home-error"><h4>Автоответчик</h4><p class="mut">'+(status===403?'Доступно с Daruv Plus.':'Не удалось загрузить настройки.')+'</p><button class="btn ghost w" id="home-retry">'+(status===403?'Открыть Daruv Plus':'Повторить')+'</button></div>';$('home-retry').onclick=status===403?showPlans:loadHomeAuto})
 }
+function messageStyleChoices(){return {natural:'Обычный',soft:'Мягкий',casual:'Неформальный',formal:'Сдержанный',bright:'Эмоциональный',minimal:'Минималистичный'}}
+function savedMessageStyle(){
+  var key='natural';try{key=localStorage.getItem('daruv_message_style')||'natural'}catch(e){}
+  return messageStyleChoices()[key]?key:'natural';
+}
+function syncStyleLabel(){var el=$('home-style-label');if(el)el.textContent=messageStyleChoices()[savedMessageStyle()]+' · без ИИ'}
 function openMessageStyle(){
-  var choices={natural:'Обычный',soft:'Мягкий',casual:'Неформальный',formal:'Сдержанный',bright:'Эмоциональный',minimal:'Без лишних пробелов'};
-  var style='natural';try{style=localStorage.getItem('daruv_message_style')||'natural'}catch(e){}
-  if(!choices[style])style='natural';
-  sheet('<h3>Стиль сообщения</h3><div class="mut">Локальная обработка — текст не отправляется ИИ.</div><div class="auto-panel glass"><label for="style-select">Стиль</label><select id="style-select">'+Object.keys(choices).map(function(k){return '<option value="'+k+'" '+(k===style?'selected':'')+'>'+choices[k]+'</option>'}).join('')+'</select><label for="style-input">Твоё сообщение</label>'+autoArea('style-input','',2000,'Напиши сообщение…')+'<label>Предпросмотр</label><div class="auto-result" id="style-output" role="status">Здесь будет результат</div><button class="btn w" id="style-copy">Скопировать сообщение</button></div><button class="btn ghost w" data-close="1">Готово</button>');
-  var result='';
+  var choices=messageStyleChoices(),style=savedMessageStyle();
+  sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button class="sheet-done" data-close="1">Готово</button></div><div class="mut">Выбери стиль. Текст обрабатывается на устройстве.</div><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return '<button class="style-choice" data-style-choice="'+k+'" aria-pressed="'+(k===style)+'">'+esc(choices[k])+'</button>'}).join('')+'</div><div class="auto-panel style-editor"><label for="style-input">Твоё сообщение</label>'+autoArea('style-input','',2000,'Напиши сообщение…')+'<label for="style-output">Предпросмотр</label><div class="auto-result" id="style-output" role="status">Здесь будет результат</div><button class="btn w" id="style-copy">'+icon('copy',17)+' Скопировать</button></div>');
+  var result='',buttons=Array.from($('style-choices').querySelectorAll('button'));
   function update(){
-    var raw=$('style-input').value.trim(),key=$('style-select').value;
-    try{localStorage.setItem('daruv_message_style',key)}catch(e){}
-    result=messageStyle(raw,key);
+    result=messageStyle($('style-input').value.trim(),style);
     $('style-output').textContent=result||'Здесь будет результат';
     $('style-copy').disabled=!result;
+    buttons.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.styleChoice===style))});
   }
-  $('style-select').onchange=update;$('style-input').oninput=update;
+  buttons.forEach(function(b){b.onclick=function(){style=b.dataset.styleChoice;try{localStorage.setItem('daruv_message_style',style)}catch(e){}syncStyleLabel();hap();update()}});
+  $('style-input').oninput=update;
   $('style-copy').onclick=function(){if(result)copy(result,this)};
   update();
 }
