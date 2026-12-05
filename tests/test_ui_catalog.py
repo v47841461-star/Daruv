@@ -124,6 +124,27 @@ class MiniAppCatalogTests(unittest.TestCase):
         self.assertIn(".stop", {entry[1].split()[0] for entry in self.catalog})
         self.assertIn(".tt", {entry[1].split()[0] for entry in self.catalog})
 
+    def test_compact_filters_keep_availability_during_search_and_examples_intact(self):
+        run_js(r"""
+assert.strictEqual(FILT, 'base');
+$('q').value = '.dox'; FILT = 'base'; renderCmds();
+assert($('list').innerHTML.includes('data-c=".dox"'));
+FILT = 'plus'; renderCmds();
+assert(!$('list').innerHTML.includes('data-c=".dox"'));
+$('q').value = '.afk'; FILT = 'base'; renderCmds();
+assert(!$('list').innerHTML.includes('data-c=".afk"'));
+FILT = 'plus'; renderCmds();
+assert($('list').innerHTML.includes('data-c=".afk"'));
+$('q').value = '.pick'; FILT = 'base'; renderCmds();
+assert($('list').innerHTML.includes('data-c=".pick пицца | суши | шаурма"'));
+$('q').value = ''; FILT = 'base'; renderCmds();
+assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 35);
+FILT = 'plus'; renderCmds();
+assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 27);
+assert($('list').innerHTML.includes(G.auto));
+assert($('list').innerHTML.includes(G.privacy));
+""")
+
     def test_profile_and_chats_accept_server_response_fields(self):
         run_js(r"""
 ME = {id: 42, name: '<Alice>', username: 'alice', photo: '', balance: 17, chats: 3,
