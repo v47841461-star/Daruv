@@ -376,6 +376,26 @@ class Database:
                 value TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS star_payments (
+                telegram_charge_id TEXT PRIMARY KEY NOT NULL,
+                provider_charge_id TEXT NOT NULL DEFAULT '',
+                user_id INTEGER NOT NULL,
+                invoice_payload TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                amount INTEGER NOT NULL CHECK (amount > 0),
+                referral_user_id INTEGER DEFAULT NULL,
+                referral_amount INTEGER NOT NULL DEFAULT 0,
+                processed_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS balance_purchases (
+                request_id TEXT PRIMARY KEY NOT NULL,
+                user_id INTEGER NOT NULL,
+                plan_key TEXT NOT NULL,
+                amount INTEGER NOT NULL CHECK (amount > 0),
+                processed_at INTEGER NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS mutes (
                 owner_id INTEGER NOT NULL,
                 chat_id INTEGER NOT NULL,
@@ -682,6 +702,131 @@ class Database:
         )
         self.conn.commit()
         return True
+
+    def apply_stars_payment(
+        self, *, charge_id: str, user_id: int, payload: str, currency: str,
+        amount: int, provider_charge_id: str = "", username: str = "", full_name: str = "",
+    ) -> dict[str, Any]:
+        """Apply one trusted Telegram receipt atomically, once per charge ID.
+
+        All money/entitlement/referral changes share the receipt transaction.
+        Do not use the other mutating Database helpers here: they commit early.
+        The completed Plus receipt keeps its approved price even if the shop's
+        current price changed after pre-checkout.
+        """
+        if not isinstance(charge_id, str) or not charge_id.strip() or len(charge_id) > 1024:
+            raise ValueError("Missing or invalid Telegram payment identifier")
+        if type(user_id) is not int or user_id <= 0:
+            raise ValueError("Invalid payment user")
+        if currency != "XTR" or type(amount) is not int or not 0 < amount < 2 ** 63:
+            raise ValueError("Invalid Stars currency or amount")
+        if not isinstance(payload, str) or not 0 < len(payload.encode("utf-8")) <= 128:
+            raise ValueError("Invalid invoice payload")
+        if not isinstance(provider_charge_id, str) or len(provider_charge_id) > 2048:
+            raise ValueError("Invalid provider payment identifier")
+
+        conn = connect_database(STORAGE)
+        try:
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                previous = conn.execute(
+                    "SELECT * FROM star_payments WHERE telegram_charge_id=?", (charge_id,),
+                ).fetchone()
+                if previous is not None:
+                    identity = (user_id, payload, currency, amount)
+                    stored = (previous["user_id"], previous["invoice_payload"], previous["currency"], previous["amount"])
+                    if identity != stored or (previous["provider_charge_id"] and provider_charge_id
+                                              and previous["provider_charge_id"] != provider_charge_id):
+                        raise ValueError("Payment identifier conflicts with an existing receipt")
+                    return {"applied": False, "duplicate": True}
+
+                plan_key = None
+                if payload.startswith("daruv_topup:"):
+                    number = payload.split(":", 1)[1]
+                    if not number.isascii() or not number.isdigit() or int(number) != amount:
+                        raise ValueError("Top-up amount does not match invoice payload")
+                    kind = "topup"
+                elif payload.startswith("daruv_plus:"):
+                    plan_key = payload.split(":", 1)[1]
+                    plan = SHOP_PLANS.get(plan_key)
+                    if plan is None or (plan["days"] != -1 and plan["days"] <= 0):
+                        raise ValueError("Unknown paid plan")
+                    kind = "plus"
+                else:
+                    raise ValueError("Unknown invoice payload")
+
+                now = int(time.time())
+                conn.execute(
+                    "INSERT INTO users (user_id, username, full_name, created_at) VALUES (?,?,?,?) "
+                    "ON CONFLICT(user_id) DO NOTHING",
+                    (user_id, (username or "").strip(), (full_name or "").strip(), now),
+                )
+                payer = conn.execute("SELECT * FROM users WHERE user_id=?", (user_id,)).fetchone()
+                if kind == "topup":
+                    conn.execute("UPDATE users SET balance=balance+? WHERE user_id=?", (amount, user_id))
+                else:
+                    current = int(payer["plus_until"])
+                    days = SHOP_PLANS[plan_key]["days"]
+                    until = -1 if days == -1 or current == -1 else max(current, now) + days * 86400
+                    conn.execute(
+                        "UPDATE users SET plus_until=?, stars_spent=stars_spent+? WHERE user_id=?",
+                        (until, amount, user_id),
+                    )
+
+                referrer_id, bonus, referrer_balance = None, 0, None
+                if payer["referrer_id"] and payer["ref_verified"] == 1 and payer["referrer_id"] != user_id:
+                    bonus = (amount * REFERRAL_PERCENT) // 100
+                    if bonus > 0:
+                        referrer_id = int(payer["referrer_id"])
+                        conn.execute("INSERT INTO users (user_id, created_at) VALUES (?,?) ON CONFLICT(user_id) DO NOTHING",
+                                     (referrer_id, now))
+                        conn.execute("UPDATE users SET balance=balance+?, ref_earned=ref_earned+? WHERE user_id=?",
+                                     (bonus, bonus, referrer_id))
+                        referrer_balance = conn.execute("SELECT balance FROM users WHERE user_id=?", (referrer_id,)).fetchone()[0]
+                conn.execute(
+                    "INSERT INTO star_payments (telegram_charge_id, provider_charge_id, user_id, invoice_payload, "
+                    "currency, amount, referral_user_id, referral_amount, processed_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (charge_id, provider_charge_id, user_id, payload, currency, amount, referrer_id, bonus, now),
+                )
+            return {"applied": True, "duplicate": False, "kind": kind, "plan_key": plan_key,
+                    "referrer_id": referrer_id, "referral_amount": bonus, "referrer_balance": referrer_balance}
+        finally:
+            conn.close()
+
+    def purchase_plus_with_balance(self, user_id: int, plan_key: str, request_id: str) -> dict[str, Any]:
+        """Debit the balance and extend Plus together; a repeated callback is harmless."""
+        if type(user_id) is not int or user_id <= 0 or plan_key not in SHOP_PLANS:
+            raise ValueError("Invalid balance purchase")
+        if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 1024:
+            raise ValueError("Invalid purchase request identifier")
+        conn = connect_database(STORAGE)
+        try:
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                previous = conn.execute("SELECT * FROM balance_purchases WHERE request_id=?", (request_id,)).fetchone()
+                if previous is not None:
+                    if previous["user_id"] != user_id or previous["plan_key"] != plan_key:
+                        raise ValueError("Purchase identifier conflicts with an existing purchase")
+                    return {"applied": False, "duplicate": True, "price": previous["amount"]}
+                plan = SHOP_PLANS[plan_key]
+                row = conn.execute("SELECT value FROM settings WHERE key=?", (f"price_{plan_key}",)).fetchone()
+                raw = row[0] if row else None
+                price = int(raw) if raw and raw.isdigit() and int(raw) > 0 else plan["stars"]
+                payer = conn.execute("SELECT balance,plus_until FROM users WHERE user_id=?", (user_id,)).fetchone()
+                if payer is None or payer["balance"] < price:
+                    return {"applied": False, "duplicate": False, "price": price}
+                now = int(time.time())
+                current = int(payer["plus_until"])
+                until = -1 if current == -1 or plan["days"] == -1 else max(current, now) + plan["days"] * 86400
+                conn.execute(
+                    "UPDATE users SET balance=balance-?, stars_spent=stars_spent+?, plus_until=? WHERE user_id=?",
+                    (price, price, until, user_id),
+                )
+                conn.execute("INSERT INTO balance_purchases (request_id,user_id,plan_key,amount,processed_at) VALUES (?,?,?,?,?)",
+                             (request_id, user_id, plan_key, price, now))
+            return {"applied": True, "duplicate": False, "price": price}
+        finally:
+            conn.close()
 
     def has_plus(self, user_id: int) -> bool:
         if user_id == ADMIN_ID:
@@ -1549,22 +1694,13 @@ async def process_verified_referral(bot: Bot, user_id: int) -> None:
         )
 
 
-async def reward_referrer_on_payment(bot: Bot, payer_id: int, stars_amount: int) -> None:
-    """
-    Начисляет пригласителю 30% от суммы оплаты/пополнения реферала на баланс,
-    только если реферал ранее подтвердил подписку на оба ресурса.
-    """
+async def notify_referrer_payment(bot: Bot, payer_id: int, result: dict[str, Any]) -> None:
+    """Notify only: the referral credit was committed with the original payment."""
+    bonus = result["referral_amount"]
+    referrer_id = result["referrer_id"]
+    if not referrer_id or bonus <= 0:
+        return
     payer = db.get_user(payer_id)
-    if not payer or not payer["referrer_id"] or payer["ref_verified"] != 1:
-        return
-
-    bonus = (stars_amount * REFERRAL_PERCENT) // 100
-    if bonus <= 0:
-        return
-
-    referrer_id = int(payer["referrer_id"])
-    db.add_balance(referrer_id, bonus, as_referral=True)
-    ref_user = db.get_user(referrer_id)
     tag = f"@{payer['username']}" if payer["username"] else (payer["full_name"] or "Реферал")
 
     with suppress(TelegramBadRequest, TelegramForbiddenError):
@@ -1575,7 +1711,7 @@ async def reward_referrer_on_payment(bot: Bot, payer_id: int, stars_amount: int)
                 f"───────────────\n"
                 f"○ Реферал: <b>{html.escape(tag)}</b>\n"
                 f"○ Твои {REFERRAL_PERCENT}%: <b>+{bonus} ★</b>\n"
-                f"⋆ Новый баланс: <b>{ref_user['balance'] if ref_user else bonus} ★</b>"
+                f"⋆ Новый баланс: <b>{result['referrer_balance']} ★</b>"
             ),
         )
 
@@ -2555,7 +2691,7 @@ async def cb_topup_buy(callback: CallbackQuery, bot: Bot) -> None:
     await callback.answer()
 
 
-@router.message(TopUpStates.waiting_custom_amount, F.chat.type == "private")
+@router.message(TopUpStates.waiting_custom_amount, F.chat.type == "private", ~F.successful_payment)
 async def on_topup_custom_amount(message: Message, bot: Bot, state: FSMContext) -> None:
     raw = (message.text or "").strip()
     if not raw.isdigit() or not (1 <= int(raw) <= 10000):
@@ -2607,7 +2743,7 @@ async def cb_support_start(callback: CallbackQuery, bot: Bot, state: FSMContext)
     await callback.answer()
 
 
-@router.message(SupportStates.waiting_user_message, F.chat.type == "private")
+@router.message(SupportStates.waiting_user_message, F.chat.type == "private", ~F.successful_payment)
 async def on_support_user_message(message: Message, bot: Bot, state: FSMContext) -> None:
     await state.clear()
     u = message.from_user
@@ -2673,7 +2809,7 @@ async def cb_admin_reply_support(callback: CallbackQuery, bot: Bot, state: FSMCo
     await callback.answer()
 
 
-@router.message(SupportStates.waiting_admin_reply, F.from_user.id == ADMIN_ID, F.chat.type == "private")
+@router.message(SupportStates.waiting_admin_reply, F.from_user.id == ADMIN_ID, F.chat.type == "private", ~F.successful_payment)
 async def on_admin_support_reply_send(message: Message, bot: Bot, state: FSMContext) -> None:
     data = await state.get_data()
     target_id = data.get("reply_target_id")
@@ -2796,15 +2932,18 @@ async def cb_pay_from_balance(callback: CallbackQuery, bot: Bot) -> None:
         return
 
     user_id = callback.from_user.id
-    price = db.get_plan_price(plan_key)
-    if not db.spend_balance(user_id, price):
+    result = db.purchase_plus_with_balance(user_id, plan_key, callback.id)
+    price = result["price"]
+    if result["duplicate"]:
+        await callback.answer("✓ Эта покупка уже обработана")
+        return
+    if not result["applied"]:
         await callback.answer(
             f"✕ Недостаточно средств на балансе ({price} ★).\nПополни баланс в Профиле!",
             show_alert=True,
         )
         return
 
-    db.grant_plus(user_id, days=plan["days"], stars_paid=0)
     user = db.get_user(user_id)
     plus_status = format_plus_status(user)
 
@@ -2893,6 +3032,9 @@ async def cb_cancel_invoice(callback: CallbackQuery, bot: Bot) -> None:
 @router.pre_checkout_query()
 async def on_pre_checkout(query: PreCheckoutQuery) -> None:
     payload = query.invoice_payload
+    if query.currency != "XTR" or type(query.total_amount) is not int or query.total_amount <= 0:
+        await query.answer(ok=False, error_message="Платёж недоступен.")
+        return
     if payload.startswith("daruv_plus:"):
         plan_key = payload.split(":", 1)[1]
         if plan_key in SHOP_PLANS:
@@ -2903,7 +3045,7 @@ async def on_pre_checkout(query: PreCheckoutQuery) -> None:
             return
     elif payload.startswith("daruv_topup:"):
         amt_str = payload.split(":", 1)[1]
-        if amt_str.isdigit() and int(amt_str) > 0:
+        if amt_str.isascii() and amt_str.isdigit() and int(amt_str) == query.total_amount:
             await query.answer(ok=True)
             return
     await query.answer(ok=False, error_message="Платёж недоступен.")
@@ -2915,11 +3057,25 @@ async def on_successful_payment(message: Message, bot: Bot) -> None:
     user_id = message.from_user.id
     payload = payment.invoice_payload
     amount = payment.total_amount
+    try:
+        result = db.apply_stars_payment(
+            charge_id=payment.telegram_payment_charge_id,
+            provider_charge_id=payment.provider_payment_charge_id or "",
+            user_id=user_id, payload=payload, currency=payment.currency, amount=amount,
+            username=message.from_user.username or "", full_name=message.from_user.full_name,
+        )
+    except ValueError:
+        logger.error("Квитанция Stars требует проверки: user=%s", user_id)
+        await message.answer("Не удалось автоматически проверить платёж. Обратись в поддержку Daruv с квитанцией Telegram.")
+        return
+    if not result["applied"]:
+        logger.info("Повторная квитанция Stars уже обработана: user=%s", user_id)
+        return
+    # All credits are durable before the first notification/network await.
+    await notify_referrer_payment(bot, user_id, result)
 
     # 1. Пополнение баланса
-    if payload.startswith("daruv_topup:"):
-        db.add_balance(user_id, amount)
-        await reward_referrer_on_payment(bot, user_id, amount)
+    if result["kind"] == "topup":
         u = db.get_user(user_id)
         await notify_admin_purchase(
             bot=bot,
@@ -2953,16 +3109,8 @@ async def on_successful_payment(message: Message, bot: Bot) -> None:
         return
 
     # 2. Прямая покупка Daruv Plus через Stars
-    if not payload.startswith("daruv_plus:"):
-        return
-
-    plan_key = payload.split(":", 1)[1]
-    plan = SHOP_PLANS.get(plan_key)
-    if not plan:
-        return
-
-    db.grant_plus(user_id, days=plan["days"], stars_paid=amount)
-    await reward_referrer_on_payment(bot, user_id, amount)
+    plan_key = result["plan_key"]
+    plan = SHOP_PLANS[plan_key]
     user = db.get_user(user_id)
     plus_status = format_plus_status(user)
     await notify_admin_purchase(
