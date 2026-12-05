@@ -116,8 +116,10 @@ def run():
         page.locator('#seg [data-f="plus"]').click()
         assert page.locator(".card").count() == 0, "Free .fake appears in Plus"
         page.locator("#q").fill(".snow")
-        page.locator('#seg [data-f="all"]').click()
-        assert page.locator(".card").count() == 0, "Removed effect visible"
+        for tier in ["base", "plus"]:
+            page.locator(f'#seg [data-f="{tier}"]').click()
+            assert page.locator(".card").count() == 0, "Removed effect visible"
+        page.locator('#seg [data-f="base"]').click()
         page.locator("#q").fill("")
 
         page.locator('#tabs [data-t="chats"]').click()
