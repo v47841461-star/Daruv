@@ -36,9 +36,20 @@ import tempfile
 import time
 from contextlib import suppress
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from daruv_storage import (
+    connect_database,
+    create_backup,
+    is_backup_filename,
+    list_backups,
+    mark_database_ready,
+    prepare_storage,
+    resolve_storage_paths,
+)
 
 
 # ============================================================================
@@ -169,10 +180,12 @@ from aiogram.types import (
 BOT_TOKEN: str = os.getenv("BOT_TOKEN", "").strip()
 ADMIN_ID: int = 8716189150
 DEFAULT_BOT_USERNAME: str = "daruv_bot"
-DB_PATH: str = os.getenv("DB_PATH", "daruv.db")
-BACKUP_DIR: str = os.getenv("BACKUP_DIR", os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "backups"))
+STORAGE = resolve_storage_paths(project_dir=Path(__file__).resolve().parent)
+DB_PATH: str = str(STORAGE.db_path)
+BACKUP_DIR: str = str(STORAGE.backup_dir)
 BACKUP_INTERVAL_SECONDS: int = 24 * 60 * 60
 BACKUP_RETENTION_COUNT: int = 30
+ALLOW_NEW_DATABASE: bool = os.getenv("DARUV_ALLOW_NEW_DATABASE", "0") == "1"
 
 # Нативная глубокая ссылка на раздел настроек Telegram (работает на iOS, iPadOS, Android и ПК)
 SETTINGS_URL: str = "tg://settings/edit"
@@ -274,13 +287,11 @@ PHOTO_SLOTS: dict[str, str] = {
 TOPUP_PRESETS: list[int] = [15, 25, 50, 100, 200, 500]
 
 # Лимиты и кэш в памяти
-MAX_SPAM_COUNT: int = 100
 USERS_PER_PAGE: int = 6
 PEERS_PER_PAGE: int = 6
 DELETED_PER_PAGE: int = 5
 
-# Глобальное состояние в памяти (активные спам-задачи и ID удалённых самим ботом сообщений)
-ACTIVE_SPAM_TASKS: dict[tuple[int, int], asyncio.Task] = {}
+# Глобальное состояние в памяти (активные эффекты и ID удалённых самим ботом сообщений)
 ACTIVE_FX_TASKS: dict[tuple[int, int], asyncio.Task] = {}
 AFK_REPLY_COOLDOWN: dict[tuple[int, int], float] = {}  # (owner_id, chat_id) -> last reply ts
 SELF_DELETED_IDS: dict[tuple[str, int], float] = {}  # (bc_id, msg_id) -> timestamp
@@ -295,7 +306,6 @@ MUTE_DELETE_ATTEMPTS: int = 6        # сколько раз пытаться у
 ANTIMUTE_MAX_RETRIES: int = 15       # сколько раз заново отправлять удалённое сообщение
 ANTIMUTE_WINDOW_SEC: float = 15.0    # если удалили позже, чем через столько секунд после отправки — это не мут-бот
 ANTIMUTE_INVISIBLE = ("\u2060", "\u200b", "\u200c", "\u200d", "\u2063", "\u200e")
-TIKTOK_DEMO_MSG_IDS: list[int] = []  # ID сообщений тест-сцен для очистки в 1 клик
 SUB_WARN_COOLDOWN: dict[str, float] = {}  # Антиспам уведомлений админу об ошибке прав в канале
 BOT_USERNAME: str = DEFAULT_BOT_USERNAME
 
@@ -317,7 +327,6 @@ class AdminStates(StatesGroup):
     waiting_direct_target = State()
     waiting_direct_message = State()
     waiting_sub_resource = State()
-    waiting_tiktok_custom = State()
 
 
 class SupportStates(StatesGroup):
@@ -336,11 +345,11 @@ class TopUpStates(StatesGroup):
 class Database:
     """Надёжное локальное хранилище пользователей, балансов, рефералов, мутов и удалёнок."""
 
-    def __init__(self, path: str) -> None:
-        self.conn = sqlite3.connect(path, check_same_thread=False)
-        self.conn.row_factory = sqlite3.Row
+    def __init__(self) -> None:
+        self.conn = connect_database(STORAGE, allow_create=ALLOW_NEW_DATABASE, check_same_thread=False)
         self._init_tables()
         self._migrate_tables()
+        mark_database_ready(STORAGE)
 
     def _init_tables(self) -> None:
         cur = self.conn.cursor()
@@ -1173,65 +1182,18 @@ class Database:
         ).fetchone()["c"]
 
 
-def migrate_legacy_database_file() -> None:
-    """Однократно переносит старую БД daruv_bot.db в новое общее хранилище daruv.db."""
-    legacy_path = os.getenv("LEGACY_DB_PATH", "daruv_bot.db")
-    if os.path.abspath(DB_PATH) == os.path.abspath(legacy_path):
-        return
-    if os.path.exists(DB_PATH) or not os.path.isfile(legacy_path):
-        return
-    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
-    source = sqlite3.connect(legacy_path, timeout=30)
-    target = sqlite3.connect(DB_PATH, timeout=30)
-    try:
-        source.backup(target)
-        target.commit()
-        logger.info("Старая база перенесена: %s -> %s", legacy_path, DB_PATH)
-    finally:
-        target.close()
-        source.close()
-
-
 def create_database_backup_if_due(force: bool = False) -> Optional[str]:
-    """Создаёт целостную SQLite-копию не чаще одного раза в 24 часа; не отправляет уведомлений."""
-    os.makedirs(BACKUP_DIR, exist_ok=True)
-    existing = []
-    for name in os.listdir(BACKUP_DIR):
-        if re.fullmatch(r"daruv_\d{8}_\d{6}\.db", name):
-            path = os.path.join(BACKUP_DIR, name)
-            if os.path.isfile(path):
-                existing.append(path)
-    latest = max(existing, key=os.path.getmtime) if existing else None
-    now = time.time()
-    if not force and latest and now - os.path.getmtime(latest) < BACKUP_INTERVAL_SECONDS:
-        return None
-
-    stamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-    final_path = os.path.join(BACKUP_DIR, f"daruv_{stamp}.db")
-    temp_path = final_path + ".tmp"
-    target = sqlite3.connect(temp_path, timeout=30)
-    try:
-        db.conn.commit()
-        db.conn.backup(target)
-        check = target.execute("PRAGMA integrity_check").fetchone()
-        if not check or check[0] != "ok":
-            raise RuntimeError("Проверка целостности резервной копии не пройдена")
-        target.commit()
-    finally:
-        target.close()
-    os.replace(temp_path, final_path)
-
-    existing.append(final_path)
-    existing.sort(key=os.path.getmtime, reverse=True)
-    for old_path in existing[BACKUP_RETENTION_COUNT:]:
-        with suppress(OSError):
-            os.remove(old_path)
-    logger.info("Создана резервная копия базы Daruv: %s", final_path)
-    return final_path
+    """Целостная копия SQLite и файлов Daruv; SQLite читается отдельным соединением."""
+    path = create_backup(
+        STORAGE, force=force, interval_seconds=BACKUP_INTERVAL_SECONDS,
+        retain=BACKUP_RETENTION_COUNT,
+    )
+    return str(path) if path is not None else None
 
 
-migrate_legacy_database_file()
-db = Database(DB_PATH)
+prepare_storage(STORAGE, allow_create=ALLOW_NEW_DATABASE)
+db = Database()
+logger.info("Хранилище Daruv: %s", DB_PATH)
 
 
 # ============================================================================
@@ -1266,29 +1228,6 @@ def styled_btn(
         return InlineKeyboardButton(**params)
 
 
-def ny_on() -> bool:
-    """Новогодний стиль: ручной переключатель в админке Mini App, иначе авто с 1 декабря по 20 января."""
-    forced = db.get_setting("theme_ny")
-    if forced in ("0", "1"):
-        return forced == "1"
-    now = _pk_local_now()
-    return now.month == 12 or (now.month == 1 and now.day <= 20)
-
-
-def ny_icon(plain: str, festive: str) -> str:
-    return festive if ny_on() else plain
-
-
-def ny_left_line() -> str:
-    if not ny_on():
-        return ""
-    now = _pk_local_now()
-    if now.month == 1:
-        return "🥂 С Новым годом!"
-    days = -(-int((datetime(now.year + 1, 1, 1) - now).total_seconds()) // 86400)  # округление вверх, как в приложении
-    return f"❄️ До Нового года: <b>{days} дн.</b>"
-
-
 def miniapp_card() -> str:
     """Одна строка про приложение в главном меню."""
     if not MINIAPP_URL:
@@ -1304,13 +1243,13 @@ def trial_card(user_id: int) -> str:
     if user["trial_until"] <= time.time():
         return ""
     end = datetime.utcfromtimestamp(user["trial_until"] + PACK_TZ_DEFAULT * 3600)
-    return f"\n\n<blockquote>🎁 <b>Plus на 1 час — твой</b>\nВсё открыто до <b>{end:%H:%M}</b> МСК</blockquote>"
+    return f"\n\n<blockquote>✦ <b>Plus на 1 час — твой</b>\nВсё открыто до <b>{end:%H:%M}</b> МСК</blockquote>"
 
 
 def miniapp_row() -> list[list[InlineKeyboardButton]]:
     if not MINIAPP_URL:
         return []
-    return [[styled_btn(ny_icon("✦ ", "❄️ ") + "Открыть Daruv App", style="danger", web_app=WebAppInfo(url=MINIAPP_URL))]]
+    return [[styled_btn("✦ Открыть Daruv App", style="danger", web_app=WebAppInfo(url=MINIAPP_URL))]]
 
 
 def format_plus_status(user: sqlite3.Row) -> str:
@@ -1421,11 +1360,6 @@ def is_tiktok_demo_stats() -> bool:
 def get_tiktok_preset() -> dict[str, Any]:
     key = db.get_setting("tiktok_preset", "mid") or "mid"
     return TIKTOK_PRESETS.get(key, TIKTOK_PRESETS["mid"])
-
-
-def get_tiktok_delay() -> int:
-    raw = db.get_setting("tiktok_delay", "3") or "3"
-    return int(raw) if raw.isdigit() else 3
 
 
 def mask_id_for_tiktok(uid: int) -> str:
@@ -1958,19 +1892,18 @@ def build_main_menu(user_id: int) -> tuple[str, InlineKeyboardMarkup, Optional[s
     balance = preset["balance"] if demo else (user["balance"] if user else 0)
 
     text = (
-        f"{ny_icon('◈', '🎄')} <b>DARUV · Главное меню</b>\n"
+        f"◈ <b>DARUV · Главное меню</b>\n"
         f"───────────────\n"
-        + (ny_left_line() + "\n" if ny_on() else "")
-        + f"○ Статус: <b>{conn_str}</b>\n"
+        f"○ Статус: <b>{conn_str}</b>\n"
         f"◇ Plus: <b>{plus_str}</b>\n"
         f"⋆ Баланс: <b>{balance} ★</b>\n"
         f"△ Удалёнки: <b>{del_count}</b>"
     ) + trial_card(user_id) + (miniapp_card() or "\n\n<i>Выбери нужный раздел ниже.</i>")
 
     rows: list[list[InlineKeyboardButton]] = [
-        [styled_btn(ny_icon("✦ ", "🎁 ") + "Daruv Shop", style="danger", callback_data="shop")],
+        [styled_btn("✦ Daruv Shop", style="danger", callback_data="shop")],
         [
-            styled_btn(ny_icon("◇ ", "🎄 ") + "Команды", callback_data="cmds"),
+            styled_btn("◇ Команды", callback_data="cmds"),
             styled_btn("○ Профиль", callback_data="profile"),
         ],
         [styled_btn(f"△ Удалёнки ({del_count})" if del_count else "△ Удалёнки", callback_data="deleted:0")],
@@ -2031,7 +1964,7 @@ def build_profile_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Optio
 
 def build_commands_hub() -> tuple[str, InlineKeyboardMarkup]:
     text = (
-        f"{ny_icon('◇', '🎄')} <b>Команды @{BOT_USERNAME}</b>\n"
+        f"◇ <b>Команды @{BOT_USERNAME}</b>\n"
         f"───────────────\n"
         f"Пиши команды прямо в подключённом чате.\n"
         f"Сообщение с командой удаляется само."
@@ -2046,47 +1979,35 @@ def build_commands_hub() -> tuple[str, InlineKeyboardMarkup]:
 
 def build_commands_base() -> tuple[str, InlineKeyboardMarkup]:
     text = (
-        "○ <b>Обычные команды</b>\n"
+        "○ <b>Бесплатные команды</b>\n"
         "───────────────\n"
-        f"<b>⬇️ Скачать видео и фото</b> (без Plus — {DL_FREE_PER_DAY} в день)\n"
+        f"<b>Скачать видео и фото</b> — {DL_FREE_PER_DAY} загрузок в день\n"
         "<blockquote><code>.tt ссылка</code> — TikTok\n"
         "<code>.ig ссылка</code> — Instagram\n"
         "<code>.yt ссылка</code> — YouTube\n"
         "<code>.pin ссылка</code> — Pinterest\n"
-        "<code>.dl ссылка</code> — любой из них</blockquote>\n"
-        "<b>🎄 Новый год</b>\n"
-        "<blockquote><code>.snow</code> — снегопад · <code>.tree</code> — ёлка с гирляндой\n"
-        "<code>.gift</code> — случайный подарок · <code>.ny</code> — сколько до Нового года</blockquote>\n"
-        "<b>🔥 Жёсткие анимации</b>\n"
-        "<blockquote><code>.ufo</code> — НЛО крадёт корову · <code>.shark</code> — акула\n"
-        "<code>.tornado</code> — торнадо · <code>.disco</code> — дискотека</blockquote>\n"
-        "<b>💗 Для двоих</b>\n"
-        "<blockquote expandable><code>.confess [имя]</code> — признание\n"
-        "<code>.why [имя]</code> — почему ты мне нравишься\n"
-        "<code>.compliment</code> — комплимент\n"
-        "<code>.hug</code> · <code>.kiss</code> · <code>.miss</code>\n"
-        "<code>.morning</code> · <code>.sleep</code> · <code>.sorry</code>\n"
-        "<code>.meet [место]</code> — свидание\n"
-        "<code>.love [имя]</code> — сердце\n"
-        "<code>.match имя | имя</code> — совместимость</blockquote>\n"
-        "<b>😂 Приколы и игры</b>\n"
-        "<blockquote expandable><code>.who [вопрос]</code> — кто из нас\n"
-        "<code>.iq [имя]</code> · <code>.lie</code> · <code>.cat</code>\n"
-        "<code>.dice</code> · <code>.coin</code> · <code>.count 5</code>\n"
-        "<code>.8ball вопрос</code> · <code>.tod</code> · <code>.wish</code>\n"
-        "<code>.roll 2d6</code> · <code>.rand 1 100</code>\n"
-        "<code>.pick а | б</code> · <code>.rate что</code></blockquote>\n"
-        "<b>🛠 Чат и полезное</b>\n"
-        "<blockquote expandable><code>.mute 10m</code> · <code>.unmute</code>\n"
-        "<code>.spam 10 текст</code> · <code>.stop</code> · <code>.ping</code>\n"
-        "<code>.type текст</code> · <code>.boom 5 текст</code>\n"
+        "<code>.dl ссылка</code> — определить сервис</blockquote>\n"
+        "<b>Пранки и реакции · бесплатно</b>\n"
+        "<blockquote><code>.troll</code> — серия шуточных фраз\n"
+        "<code>.haha</code> — смех и реакция на сообщение\n"
+        "<code>.dox [имя]</code> — вымышленное досье\n"
+        "<code>.snos [причина]</code> — симуляция терминала\n"
+        "<code>.fake typing</code> · <code>.fake voice</code> · <code>.fake video</code>\n"
+        "<code>.stop</code> — остановить текущий эффект\n"
+        "<i>.dox и .snos — пранки: без поиска данных и отправки жалоб.</i></blockquote>\n"
+        "<b>Чат и инструменты</b>\n"
+        "<blockquote expandable><code>.mute 10m</code> · <code>.unmute</code> · <code>.ping</code>\n"
         "<code>.time город</code> · <code>.year</code> · <code>.age дд.мм.гггг</code>\n"
         "<code>.pct 15 2000</code> · <code>.split 3500 4</code>\n"
-        "<code>.pass</code> · <code>.rom 2026</code> · <code>.bin</code> · <code>.morse</code>\n"
+        "<code>.pass</code> · <code>.rom 2026</code> · <code>.bin</code> · <code>.morse</code></blockquote>\n"
+        "<b>Игры и оформление</b>\n"
+        "<blockquote expandable><code>.compliment</code> · <code>.match имя | имя</code>\n"
+        "<code>.tod</code> · <code>.wish</code> · <code>.roll 2d6</code>\n"
+        "<code>.rand 1 100</code> · <code>.pick а | б</code> · <code>.rate что</code>\n"
         "<code>.kao shrug</code> · <code>.clap</code> · <code>.mock</code> · <code>.spoiler</code></blockquote>"
     )
-    rows = [[styled_btn("✦ Plus команды", style="primary", callback_data="cmds:plus")]]
-    rows.append([styled_btn("◁ Назад", callback_data="cmds")])
+    rows = [[styled_btn("✦ Plus команды", style="primary", callback_data="cmds:plus")],
+            [styled_btn("◁ Назад", callback_data="cmds")]]
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -2095,47 +2016,29 @@ def build_commands_plus(has_plus: bool) -> tuple[str, InlineKeyboardMarkup]:
     text = (
         "✦ <b>Plus команды</b>\n"
         "───────────────\n"
-        f"{status_line} · загрузки без лимита\n\n"
-        "<b>💍 Хиты</b>\n"
-        "<blockquote><code>.ask [вопрос]</code> — «Будешь со мной?» с кнопками, «Нет» убегает\n"
-        "<code>.letter текст</code> — письмо в конверте\n"
-        "<code>.bouquet</code> — букет растёт на глазах\n"
-        "<code>.meter</code> — лавметр ломается</blockquote>\n"
-        "<b>📸 Фото и геопозиция</b>\n"
-        "<blockquote><code>.photo</code> — отправить ссылку на селфи-пранк (получатель сам разрешает камеру)\n"
-        "<code>.geo</code> — запросить геопозицию с согласия собеседника</blockquote>\n"
-        "<b>🎅 Новогодний Plus</b>\n"
-        "<blockquote><code>.present текст</code> — подарок с кнопкой «Открыть»\n"
-        "<code>.xmas имя</code> — большое поздравление: ёлка и салют\n"
-        "<code>.santa текст</code> — Дед Мороз передаёт письмо\n"
-        "<code>.blizzard</code> — метель · <code>.nyspam 10</code> — до 20 поздравлений</blockquote>\n"
-        "<b>🎆 Анимации</b>\n"
-        "<blockquote expandable><code>.fireworks</code> · <code>.hearts</code> · <code>.wave 🌊</code> · <code>.explode</code>\n"
-        "<code>.slot</code> · <code>.rocket</code> · <code>.rain ❄️</code>\n"
-        "<code>.glitch текст</code> · <code>.hack</code> · <code>.anim heart</code>\n"
-        "<code>.dox</code> · <code>.snos</code> (шуточные) · <code>.haha</code> · <code>.troll</code></blockquote>\n"
-        "<b>💬 Спам-серии</b> (до 20, стоп — <code>.stop</code>)\n"
-        "<blockquote expandable><code>.lovespam 10</code> · <code>.wake имя 10</code>\n"
-        "<code>.espam 🔥 10</code> · <code>.ladder ПРИВЕТ</code></blockquote>\n"
-        "<b>🔒 Чат и приватность</b>\n"
-        "<blockquote expandable>△ Удалёнки — все удалённые сообщения\n"
+        f"{status_line} · загрузки без дневного лимита\n\n"
+        "<b>Чат и история</b>\n"
+        "<blockquote expandable>△ Удалёнки — сохранённые удалённые сообщения\n"
         "<code>.antimute</code> · <code>.editlog</code> · <code>.save</code> · <code>.watch</code>\n"
         "<code>.secret 10</code> · <code>.afk причина</code> · <code>.react 🔥</code>\n"
-        "<code>.clear 10</code> · <code>.nick</code> · <code>.export</code> · <code>.stats</code>\n"
-        "<code>.fake typing</code></blockquote>\n"
-        "<b>⚙️ Автоответы и инструменты</b>\n"
+        "<code>.clear 10</code> · <code>.nick</code> · <code>.export</code> · <code>.stats</code></blockquote>\n"
+        "<b>Автоответы и планирование</b>\n"
         "<blockquote expandable><code>.later 10m текст</code> · <code>.remind 30m текст</code>\n"
         "<code>.auto слово | ответ</code> · <code>.greet текст</code>\n"
-        "<code>.night 23-8 текст</code> · <code>.tpl</code> · <code>.bday 25.12</code>\n"
-        "<code>.tr en</code> · <code>.tts текст</code> · <code>.stt</code>\n"
-        "<code>.calc 2+2</code> · <code>.qr текст</code> · <code>.timer 10m</code>\n"
-        "<code>.font</code> · <code>.quote</code></blockquote>"
+        "<code>.night 23-8 текст</code> · <code>.tpl</code> · <code>.bday 25.12</code></blockquote>\n"
+        "<b>Текст и медиа</b>\n"
+        "<blockquote expandable><code>.tr en</code> · <code>.tts текст</code> · <code>.stt</code>\n"
+        "<code>.calc 2+2</code> · <code>.qr текст</code>\n"
+        "<code>.font</code> · <code>.quote</code></blockquote>\n"
+        "<b>Фото и геопозиция</b>\n"
+        "<blockquote><code>.photo</code> — ссылка для отправки селфи с согласия получателя\n"
+        "<code>.geo</code> — запрос геопозиции с согласия получателя</blockquote>"
     )
     rows: list[list[InlineKeyboardButton]] = []
     if not has_plus:
         rows.append([styled_btn("✦ Купить Plus", style="success", callback_data="shop")])
-    rows.append([styled_btn("○ Обычные", callback_data="cmds:base")])
-    rows.append([styled_btn("◁ Назад", callback_data="cmds")])
+    rows.extend([[styled_btn("○ Бесплатные", callback_data="cmds:base")],
+                 [styled_btn("◁ Назад", callback_data="cmds")]])
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -2163,7 +2066,7 @@ def build_shop_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup]:
     p_7 = db.get_plan_price("7d")
 
     text = (
-        f"{ny_icon('✦', '🎁')} <b>DARUV SHOP · PLUS</b>\n"
+        f"✦ <b>DARUV SHOP · PLUS</b>\n"
         f"───────────────\n"
         f"◇ Статус: <b>{plus_str}</b>\n"
         f"⋆ Твой баланс: <b>{balance} ★</b>\n\n"
@@ -2173,7 +2076,7 @@ def build_shop_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup]:
         f"✓ <code>.antimute</code> · обход чужих мутов\n"
         f"✓ <b>Удалёнки</b> · чтение удалённых сообщений\n"
         f"✓ <code>.clear</code> · мгновенная уборка чата\n"
-        f"✓ <code>.ask</code> · кнопки «Да / Нет» и анимации\n"
+        f"✓ <code>.auto</code> и <code>.later</code> · автоответы и отложенные сообщения\n"
         f"✓ Скачивание без дневного лимита\n"
         f"✓ Без подписи @daruv_bot под командами"
         f"</blockquote>\n\n"
@@ -2281,27 +2184,27 @@ async def cmd_quick_tiktok(message: Message, bot: Bot, state: FSMContext) -> Non
 async def cmd_emergency_reset(message: Message, bot: Bot, state: FSMContext) -> None:
     await state.clear()
     cancelled = 0
-    for key, task in list(ACTIVE_SPAM_TASKS.items()):
+    for key, task in list(ACTIVE_FX_TASKS.items()):
         if not task.done():
             task.cancel()
             cancelled += 1
-        ACTIVE_SPAM_TASKS.pop(key, None)
+        ACTIVE_FX_TASKS.pop(key, None)
     await message.answer(
         f"✓ <b>Экстренный сброс выполнен.</b>\n"
         f"○ Состояния FSM очищены\n"
-        f"○ Остановлено спам-задач: <b>{cancelled}</b>"
+        f"○ Остановлено эффектов: <b>{cancelled}</b>"
     )
 
 
 @router.message(Command("stopall"), F.from_user.id == ADMIN_ID, F.chat.type == "private")
 async def cmd_emergency_stopall(message: Message) -> None:
     cancelled = 0
-    for key, task in list(ACTIVE_SPAM_TASKS.items()):
+    for key, task in list(ACTIVE_FX_TASKS.items()):
         if not task.done():
             task.cancel()
             cancelled += 1
-        ACTIVE_SPAM_TASKS.pop(key, None)
-    await message.answer(f"✓ <b>Остановлено всех спам-задач:</b> {cancelled}")
+        ACTIVE_FX_TASKS.pop(key, None)
+    await message.answer(f"✓ <b>Остановлено эффектов:</b> {cancelled}")
 
 
 @router.message(Command("maintenance"), F.from_user.id == ADMIN_ID, F.chat.type == "private")
@@ -2351,13 +2254,17 @@ async def cmd_emergency_addbal(message: Message, command: CommandObject) -> None
 
 @router.message(Command("backup"), F.from_user.id == ADMIN_ID, F.chat.type == "private")
 async def cmd_emergency_backup(message: Message) -> None:
-    if not os.path.exists(DB_PATH):
-        await message.answer("✕ Файл базы данных не найден.")
-        return
-    await message.answer_document(
-        document=FSInputFile(DB_PATH),
-        caption=f"◈ Бэкап БД · {datetime.now().strftime('%d.%m.%Y %H:%M')}",
-    )
+    try:
+        path = await asyncio.to_thread(create_database_backup_if_due, True)
+        if not path:
+            raise RuntimeError("Архив не создан")
+        await message.answer_document(
+            document=FSInputFile(path),
+            caption="▧ Резервная копия Daruv: пользователи, подписки, настройки картинок и загруженные файлы. Сохрани архив отдельно от хостинга.",
+        )
+    except Exception:
+        logger.exception("Не удалось создать резервную копию по запросу")
+        await message.answer("✕ Не удалось создать копию. Проверь свободное место и доступность хранилища в логах.")
 
 
 @router.message(Command("help_admin"), F.from_user.id == ADMIN_ID, F.chat.type == "private")
@@ -2366,14 +2273,14 @@ async def cmd_emergency_help(message: Message) -> None:
         "△ <b>Экстренные команды администратора</b>\n"
         "───────────────\n"
         "<code>/admin</code> — открыть админ-панель\n"
-        "<code>/tt</code> — быстро открыть TikTok-студию\n"
-        "<code>/reset</code> — сбросить FSM и остановить спам\n"
-        "<code>/stopall</code> — остановить все задачи .spam\n"
+        "<code>/tt</code> — настройки записи экрана\n"
+        "<code>/reset</code> — сбросить FSM и остановить эффекты\n"
+        "<code>/stopall</code> — остановить все эффекты\n"
         "<code>/maintenance</code> — вкл/выкл тех. работы\n"
         "<code>/unmuteall</code> — снять все муты в базе\n"
         "<code>/giveplus ID ДНИ</code> — выдать/снять Plus (-1 / 0 / N)\n"
         "<code>/addbal ID СУММА</code> — изменить баланс пользователя\n"
-        "<code>/backup</code> — скачать файл базы данных"
+        "<code>/backup</code> — скачать резервную копию данных"
     )
 
 
@@ -3383,26 +3290,19 @@ async def cb_admin_backups(callback: CallbackQuery, bot: Bot) -> None:
         await callback.answer("✕ Нет доступа", show_alert=True)
         return
     try:
-        create_database_backup_if_due()
-        os.makedirs(BACKUP_DIR, exist_ok=True)
-        files = [
-            os.path.join(BACKUP_DIR, name)
-            for name in os.listdir(BACKUP_DIR)
-            if re.fullmatch(r"daruv_\d{8}_\d{6}\.db", name)
-            and os.path.isfile(os.path.join(BACKUP_DIR, name))
-        ]
-        files.sort(key=os.path.getmtime, reverse=True)
+        await asyncio.to_thread(create_database_backup_if_due)
+        files = list_backups(STORAGE, limit=30)
         text = (
             "▧ <b>Резервные копии Daruv</b>\n"
             "───────────────\n"
             f"Файлов: <b>{len(files)}</b> · Автосохранение: <b>раз в 24 часа</b>\n"
-            "Копии создаются на сервере автоматически. Уведомления не отправляются.\n\n"
+            "ZIP содержит базу и загруженные файлы. Сохраняй свежую копию отдельно от хостинга перед обновлениями.\n\n"
         )
         rows = []
-        for path in files[:10]:
-            name = os.path.basename(path)
-            size_mb = os.path.getsize(path) / (1024 * 1024)
-            stamp = datetime.fromtimestamp(os.path.getmtime(path)).strftime("%d.%m.%Y %H:%M")
+        for item in files[:10]:
+            name = item["name"]
+            size_mb = item["size_mb"]
+            stamp = item["created"]
             text += f"• <b>{stamp}</b> · {size_mb:.2f} МБ\n"
             rows.append([styled_btn(f"↓ {stamp} · {size_mb:.1f} MB", callback_data=f"adm:backup:get:{name}")])
         if not files:
@@ -3421,7 +3321,7 @@ async def cb_admin_download_backup(callback: CallbackQuery, bot: Bot) -> None:
         await callback.answer("✕ Нет доступа", show_alert=True)
         return
     name = callback.data.split(":", 3)[-1]
-    if not re.fullmatch(r"daruv_\d{8}_\d{6}\.db", name):
+    if not is_backup_filename(name):
         await callback.answer("✕ Некорректное имя файла", show_alert=True)
         return
     path = os.path.join(BACKUP_DIR, name)
@@ -4042,219 +3942,26 @@ def build_admin_tiktok_screen() -> tuple[str, InlineKeyboardMarkup]:
     tt = is_tiktok_mode()
     demo = db.get_bool_setting("tiktok_demo_stats", False)
     hide_adm = db.get_bool_setting("tiktok_hide_admin", False)
-    delay = get_tiktok_delay()
     preset = get_tiktok_preset()
-    demo_cnt = len(TIKTOK_DEMO_MSG_IDS)
-
     text = (
-        f"✦ <b>TikTok Студия · PRO</b>\n"
-        f"───────────────\n"
-        f"Всё для съёмки вирусных роликов без лишней суеты и палева личных данных.\n\n"
-        f"○ Маскировка ID и юзеров: <b>{'✓ ВКЛ' if tt else '○ ВЫКЛ'}</b>\n"
-        f"◇ Демо-цифры (<code>{preset['label']}</code>): <b>{'✓ ВКЛ' if demo else '○ ВЫКЛ'}</b>\n"
-        f"◇ Скрыть «Админ меню»: <b>{'✓ ВКЛ' if hide_adm else '○ ВЫКЛ'}</b>\n"
-        f"◇ Таймер сцен: <b>{delay} сек.</b> <i>(успеешь перейти в главное меню!)</i>\n\n"
-        f"<i>Быстрый возврат в студию в любой момент: <code>/tt</code></i>"
+        "◈ <b>Режим записи экрана</b>\n"
+        "───────────────\n"
+        f"○ Маскировка ID и имён: <b>{'✓ ВКЛ' if tt else '○ ВЫКЛ'}</b>\n"
+        f"◇ Демонстрационные цифры ({preset['label']}): <b>{'✓ ВКЛ' if demo else '○ ВЫКЛ'}</b>\n"
+        f"◇ Скрыть кнопку админки: <b>{'✓ ВКЛ' if hide_adm else '○ ВЫКЛ'}</b>\n\n"
+        "<i>Демонстрационные цифры видит только администратор; реальные данные не меняются.</i>\n"
+        "<i>Быстрый вход: <code>/tt</code></i>"
     )
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                styled_btn(
-                    "✕ Выкл TikTok режим" if tt else "✦ Включить TikTok режим",
-                    style="danger" if tt else "success",
-                    callback_data="adm:tt:toggle:tiktok_mode",
-                )
-            ],
-            [
-                styled_btn(
-                    f"◇ Цифры: {'ВКЛ' if demo else 'ВЫКЛ'}",
-                    style="primary",
-                    callback_data="adm:tt:toggle:tiktok_demo_stats",
-                ),
-                styled_btn(
-                    f"⋆ Пресет: {preset['label']}",
-                    style="primary",
-                    callback_data="adm:tt:preset",
-                ),
-            ],
-            [
-                styled_btn(
-                    f"○ Скрыть админку: {'ВКЛ' if hide_adm else 'ВЫКЛ'}",
-                    callback_data="adm:tt:toggle:tiktok_hide_admin",
-                ),
-                styled_btn(
-                    f"↻ Таймер: {delay}с",
-                    style="primary",
-                    callback_data="adm:tt:delay",
-                ),
-            ],
-            [
-                styled_btn("△ Удалёнка (текст)", style="danger", callback_data="adm:tt:demo:deleted"),
-                styled_btn("△ Удалёнка (ГС)", style="danger", callback_data="adm:tt:demo:voice"),
-            ],
-            [
-                styled_btn("⋆ Дождь рефералов x3", style="success", callback_data="adm:tt:demo:rain"),
-                styled_btn("✦ Конфетти Plus", style="success", callback_data="adm:tt:demo:plus"),
-            ],
-            [
-                styled_btn("✕ Карточка Мута", style="primary", callback_data="adm:tt:demo:mute"),
-                styled_btn("⚡ Обход Anti-Mute", style="primary", callback_data="adm:tt:demo:antimute"),
-            ],
-            [
-                styled_btn("◇ Своя удалёнка (сюжет)", style="primary", callback_data="adm:tt:custom"),
-                styled_btn("◇ Превью подключения", callback_data="adm:preview_connect"),
-            ],
-            [
-                styled_btn(
-                    f"✕ Убрать дубли ({demo_cnt})" if demo_cnt else "✕ Убрать дубли",
-                    style="danger",
-                    callback_data="adm:tt:clear",
-                ),
-                styled_btn("◁ Админ меню", callback_data="admin"),
-            ],
-        ]
-    )
-    return text, kb
-
-async def _run_tiktok_scene(bot: Bot, kind: str, delay: int, custom_peer: str = "", custom_text: str = "") -> None:
-    """Асинхронно запускает TikTok-сцену после таймера задержки и сохраняет ID для очистки."""
-    if delay > 0:
-        await asyncio.sleep(delay)
-
-    async def _track(msg: Optional[Message]) -> None:
-        if msg:
-            TIKTOK_DEMO_MSG_IDS.append(msg.message_id)
-            if len(TIKTOK_DEMO_MSG_IDS) > 50:
-                TIKTOK_DEMO_MSG_IDS.pop(0)
-
-    try:
-        if kind == "deleted":
-            sent = await bot.send_message(
-                chat_id=ADMIN_ID,
-                text=(
-                    "△ <b>Удалённое сообщение</b>\n"
-                    "Собеседник <b>@danya_msk</b> удалил сообщение:\n\n"
-                    "<blockquote>Ладно, честно — я вчера реально забыл сказать про встречу, не злись 😅</blockquote>"
-                ),
-                reply_markup=InlineKeyboardMarkup(
-                    inline_keyboard=[[styled_btn("✕ Скрыть", style="danger", callback_data="delete_this")]]
-                ),
-            )
-            await _track(sent)
-
-        elif kind == "voice":
-            sent = await bot.send_message(
-                chat_id=ADMIN_ID,
-                text=(
-                    "△ <b>Удалённое голосовое (0:14)</b>\n"
-                    "Собеседник <b>@alina_k</b> удалила голосовое через 2 сек. после отправки.\n\n"
-                    "<blockquote><i>[voice · 0:14]</i> — «Я хотела сказать, но передумала…»</blockquote>"
-                ),
-                reply_markup=InlineKeyboardMarkup(
-                    inline_keyboard=[
-                        [styled_btn("▷ Прослушать в Удалёнках", style="primary", callback_data="deleted:0")],
-                        [styled_btn("✕ Скрыть", style="danger", callback_data="delete_this")],
-                    ]
-                ),
-            )
-            await _track(sent)
-
-        elif kind == "custom":
-            peer = html.escape(custom_peer or "@sobesednik")
-            body = html.escape(custom_text or "Секретное сообщение…")
-            sent = await bot.send_message(
-                chat_id=ADMIN_ID,
-                text=(
-                    f"△ <b>Удалённое сообщение</b>\n"
-                    f"Собеседник <b>{peer}</b> удалил сообщение:\n\n"
-                    f"<blockquote>{body}</blockquote>"
-                ),
-                reply_markup=InlineKeyboardMarkup(
-                    inline_keyboard=[[styled_btn("✕ Скрыть", style="danger", callback_data="delete_this")]]
-                ),
-            )
-            await _track(sent)
-
-        elif kind == "plus":
-            sent = await bot.send_message(
-                chat_id=ADMIN_ID,
-                text=(
-                    "✦ <b>Daruv Plus активирован!</b>\n"
-                    "───────────────\n"
-                    "○ Тариф: <b>Безлимит · Навсегда</b>\n"
-                    "◇ Статус: <b>✦ Безлимит</b>\n"
-                    f"⋆ Оплачено: <b>{db.get_plan_price('unlimited')} ★</b>\n\n"
-                    "<i>Все премиум-команды и Удалёнки открыты навсегда.</i>"
-                ),
-                message_effect_id=CELEBRATION_EFFECT_ID,
-                reply_markup=InlineKeyboardMarkup(
-                    inline_keyboard=[[styled_btn("◈ Главное меню", style="success", callback_data="menu")]]
-                ),
-            )
-            await _track(sent)
-
-        elif kind == "rain":
-            drops = [
-                ("✦ <b>Новый реферал засчитан!</b>\n───────────────\n○ Пользователь <b>@maxim_v</b> подписался на канал и чат.\n◇ Твои <b>30%</b> с его оплат идут на баланс!"),
-                ("✦ <b>Реферальное начисление (+60 ★)</b>\n───────────────\n○ Реферал: <b>@maxim_v</b>\n◇ Твои 30%: <b>+60 ★</b> на баланс"),
-                ("✦ <b>Реферальное начисление (+15 ★)</b>\n───────────────\n○ Реферал: <b>@kira_tg</b>\n◇ Твои 30%: <b>+15 ★</b> на баланс"),
-                ("✦ <b>Реферальное начисление (+60 ★)</b>\n───────────────\n○ Реферал: <b>@artem_dev</b>\n◇ Твои 30%: <b>+60 ★</b> на баланс"),
-            ]
-            for idx, txt in enumerate(drops):
-                kwargs: dict[str, Any] = {}
-                if idx == len(drops) - 1:
-                    kwargs["message_effect_id"] = FIRE_EFFECT_ID
-                try:
-                    sent = await bot.send_message(
-                        chat_id=ADMIN_ID,
-                        text=txt,
-                        reply_markup=InlineKeyboardMarkup(
-                            inline_keyboard=[[styled_btn("✕ Скрыть", style="danger", callback_data="delete_this")]]
-                        ),
-                        **kwargs,
-                    )
-                except TelegramBadRequest:
-                    sent = await bot.send_message(
-                        chat_id=ADMIN_ID,
-                        text=txt,
-                        reply_markup=InlineKeyboardMarkup(
-                            inline_keyboard=[[styled_btn("✕ Скрыть", style="danger", callback_data="delete_this")]]
-                        ),
-                    )
-                await _track(sent)
-                if idx < len(drops) - 1:
-                    await asyncio.sleep(1.3)
-
-        elif kind == "mute":
-            sent = await bot.send_message(
-                chat_id=ADMIN_ID,
-                text=(
-                    "✕ <b>Вы замучены</b> (30 мин.)\n"
-                    "───────────────\n"
-                    "Ваши сообщения удаляются автоматически."
-                ),
-                reply_markup=InlineKeyboardMarkup(
-                    inline_keyboard=[[styled_btn("○ Размутить", style="success", callback_data="tt_demo_unmute")]]
-                ),
-            )
-            await _track(sent)
-
-        elif kind == "antimute":
-            sent = await bot.send_message(
-                chat_id=ADMIN_ID,
-                text=(
-                    "⚡ <b>Anti-Mute · Обход сработал</b>\n"
-                    "───────────────\n"
-                    "○ Чужой бот попытался удалить твоё сообщение.\n"
-                    "✓ <b>@daruv_bot</b> мгновенно переотправил его в обход фильтра!"
-                ),
-                reply_markup=InlineKeyboardMarkup(
-                    inline_keyboard=[[styled_btn("✕ Скрыть", style="danger", callback_data="delete_this")]]
-                ),
-            )
-            await _track(sent)
-    except Exception as e:
-        logger.debug("Ошибка TikTok-сцены %s: %s", kind, e)
+    rows = [
+        [styled_btn("Выключить маскировку" if tt else "Включить маскировку",
+                    callback_data="adm:tt:toggle:tiktok_mode")],
+        [styled_btn(f"Демо-цифры: {'ВКЛ' if demo else 'ВЫКЛ'}", callback_data="adm:tt:toggle:tiktok_demo_stats"),
+         styled_btn(f"Пресет: {preset['label']}", callback_data="adm:tt:preset")],
+        [styled_btn(f"Скрыть админку: {'ВКЛ' if hide_adm else 'ВЫКЛ'}", callback_data="adm:tt:toggle:tiktok_hide_admin")],
+        [styled_btn("Превью подключения", callback_data="adm:preview_connect")],
+        [styled_btn("◁ Админ меню", callback_data="admin")],
+    ]
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 @router.callback_query(F.data == "adm:tiktok")
@@ -4279,19 +3986,6 @@ async def cb_admin_tt_toggle(callback: CallbackQuery, bot: Bot) -> None:
     await callback.answer("✓ Обновлено")
 
 
-@router.callback_query(F.data == "adm:tt:delay")
-async def cb_admin_tt_delay(callback: CallbackQuery, bot: Bot) -> None:
-    if not is_admin_callback(callback):
-        return
-    order = [0, 3, 5]
-    cur = get_tiktok_delay()
-    nxt = order[(order.index(cur) + 1) % len(order)] if cur in order else 3
-    db.set_setting("tiktok_delay", str(nxt))
-    text, kb = build_admin_tiktok_screen()
-    await render_screen(bot, ADMIN_ID, text, kb, photo_id=None, callback=callback)
-    await callback.answer(f"↻ Таймер сцен: {nxt} сек.")
-
-
 @router.callback_query(F.data == "adm:tt:preset")
 async def cb_admin_tt_preset(callback: CallbackQuery, bot: Bot) -> None:
     if not is_admin_callback(callback):
@@ -4305,79 +3999,6 @@ async def cb_admin_tt_preset(callback: CallbackQuery, bot: Bot) -> None:
     await callback.answer(f"⋆ Пресет: {TIKTOK_PRESETS[nxt]['label']}")
 
 
-@router.callback_query(F.data == "adm:tt:custom")
-async def cb_admin_tt_custom(callback: CallbackQuery, bot: Bot, state: FSMContext) -> None:
-    if not is_admin_callback(callback):
-        return
-    await state.set_state(AdminStates.waiting_tiktok_custom)
-    delay = get_tiktok_delay()
-    text = (
-        f"◇ <b>Своя удалёнка для ролика</b>\n"
-        f"───────────────\n"
-        f"Отправь в формате: <code>@юзернейм Текст сообщения</code>\n"
-        f"Пример: <code>@nastya Ты мне нравишься, но удалю пока не увидел</code>\n\n"
-        f"<i>Уведомление прилетит через <b>{delay} сек.</b> — успеешь открыть главное меню!</i>"
-    )
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[[styled_btn("◁ Отмена", style="danger", callback_data="adm:tiktok")]]
-    )
-    await render_screen(bot, ADMIN_ID, text, kb, photo_id=None, callback=callback)
-    await callback.answer()
-
-
-@router.message(AdminStates.waiting_tiktok_custom, F.from_user.id == ADMIN_ID, F.chat.type == "private")
-async def on_admin_tt_custom_text(message: Message, bot: Bot, state: FSMContext) -> None:
-    raw = (message.text or "").strip()
-    parts = raw.split(maxsplit=1)
-    if len(parts) < 2:
-        await message.answer("○ Формат: <code>@юзернейм Текст сообщения</code>")
-        return
-    peer, body = parts[0], parts[1]
-    await state.clear()
-    await safe_delete_message(bot, ADMIN_ID, message.message_id)
-
-    delay = get_tiktok_delay()
-    asyncio.create_task(_run_tiktok_scene(bot, "custom", delay, custom_peer=peer, custom_text=body))
-    text, kb, photo_id = build_main_menu(ADMIN_ID)
-    await render_screen(bot, ADMIN_ID, text, kb, photo_id=photo_id)
-
-
-@router.callback_query(F.data == "adm:tt:clear")
-async def cb_admin_tt_clear(callback: CallbackQuery, bot: Bot) -> None:
-    if not is_admin_callback(callback):
-        return
-    removed = 0
-    while TIKTOK_DEMO_MSG_IDS:
-        mid = TIKTOK_DEMO_MSG_IDS.pop()
-        await safe_delete_message(bot, ADMIN_ID, mid)
-        removed += 1
-    await callback.answer(f"✓ Удалено дублей: {removed}")
-    text, kb = build_admin_tiktok_screen()
-    await render_screen(bot, ADMIN_ID, text, kb, photo_id=None, callback=callback)
-
-
-@router.callback_query(F.data == "tt_demo_unmute")
-async def cb_tt_demo_unmute(callback: CallbackQuery) -> None:
-    """Интерактивная кнопка «Размутить» на демо-карточке для красивого клика в кадре."""
-    if callback.message:
-        with suppress(TelegramBadRequest):
-            await callback.message.edit_text("○ <b>Мут снят.</b> Можете снова писать.")
-    await callback.answer("✓ Пользователь размучен")
-
-
-@router.callback_query(F.data.startswith("adm:tt:demo:"))
-async def cb_admin_tt_demo(callback: CallbackQuery, bot: Bot) -> None:
-    if not is_admin_callback(callback):
-        return
-    kind = callback.data.split(":")[3]
-    delay = get_tiktok_delay()
-    if delay > 0:
-        await callback.answer(f"✦ Сцена вылетит через {delay} сек. — переключайся в меню!")
-    else:
-        await callback.answer("✦ Сцена запущена!")
-    asyncio.create_task(_run_tiktok_scene(bot, kind, delay))
-
-
 # ---------- Панель экстренных команд и действий ----------
 
 def build_admin_emergency_screen() -> tuple[str, InlineKeyboardMarkup]:
@@ -4385,12 +4006,12 @@ def build_admin_emergency_screen() -> tuple[str, InlineKeyboardMarkup]:
     text = (
         f"△ <b>Экстренное управление</b>\n"
         f"───────────────\n"
-        f"Активных .spam задач: <b>{len(ACTIVE_SPAM_TASKS)}</b>\n"
+        f"Активных эффектов: <b>{len(ACTIVE_FX_TASKS)}</b>\n"
         f"Режим тех. работ: <b>{'✓ ВКЛ' if maint else '○ ВЫКЛ'}</b>\n\n"
         f"<b>Команды на экстренный случай:</b>\n"
         f"<code>/admin</code> — открыть админку\n"
-        f"<code>/reset</code> — сброс FSM и стоп спама\n"
-        f"<code>/stopall</code> — остановить весь спам\n"
+        f"<code>/reset</code> — сброс FSM и остановка эффектов\n"
+        f"<code>/stopall</code> — остановить все эффекты\n"
         f"<code>/maintenance</code> — режим тех. работ\n"
         f"<code>/unmuteall</code> — снять все муты\n"
         f"<code>/giveplus ID ДНИ</code> — выдать Plus\n"
@@ -4400,7 +4021,7 @@ def build_admin_emergency_screen() -> tuple[str, InlineKeyboardMarkup]:
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                styled_btn("✕ Стоп весь спам", style="danger", callback_data="adm:emerg:stopall"),
+                styled_btn("✕ Остановить эффекты", style="danger", callback_data="adm:emerg:stopall"),
                 styled_btn("○ Снять все муты", style="danger", callback_data="adm:emerg:unmuteall"),
             ],
             [
@@ -4434,12 +4055,12 @@ async def cb_admin_emerg_action(callback: CallbackQuery, bot: Bot) -> None:
 
     if action == "stopall":
         cancelled = 0
-        for key, task in list(ACTIVE_SPAM_TASKS.items()):
+        for key, task in list(ACTIVE_FX_TASKS.items()):
             if not task.done():
                 task.cancel()
                 cancelled += 1
-            ACTIVE_SPAM_TASKS.pop(key, None)
-        await callback.answer(f"✓ Остановлено спам-задач: {cancelled}", show_alert=True)
+            ACTIVE_FX_TASKS.pop(key, None)
+        await callback.answer(f"✓ Остановлено эффектов: {cancelled}", show_alert=True)
     elif action == "unmuteall":
         cnt = db.clear_all_mutes()
         await callback.answer(f"✓ Снято мутов: {cnt}", show_alert=True)
@@ -4447,15 +4068,19 @@ async def cb_admin_emerg_action(callback: CallbackQuery, bot: Bot) -> None:
         st = db.toggle_bool_setting("maintenance_mode")
         await callback.answer("△ Тех. работы ВКЛ" if st else "✓ Тех. работы ВЫКЛ", show_alert=True)
     elif action == "backup":
-        if os.path.exists(DB_PATH):
+        try:
+            path = await asyncio.to_thread(create_database_backup_if_due, True)
+            if not path:
+                raise RuntimeError("Архив не создан")
             await bot.send_document(
                 chat_id=ADMIN_ID,
-                document=FSInputFile(DB_PATH),
-                caption=f"◈ Бэкап БД · {datetime.now().strftime('%d.%m.%Y %H:%M')}",
+                document=FSInputFile(path),
+                caption="▧ Резервная копия Daruv: база и загруженные файлы. Сохрани архив отдельно от хостинга.",
             )
-            await callback.answer("✓ Бэкап отправлен")
-        else:
-            await callback.answer("✕ БД не найдена", show_alert=True)
+            await callback.answer("✓ Копия отправлена")
+        except Exception:
+            logger.exception("Не удалось создать резервную копию из админ-панели")
+            await callback.answer("✕ Не удалось создать копию", show_alert=True)
 
     text, kb = build_admin_emergency_screen()
     await render_screen(bot, ADMIN_ID, text, kb, photo_id=None, callback=callback)
@@ -4571,46 +4196,6 @@ async def send_temp_business_notice(
         _WM_SKIP.reset(_wm_token)
 
 
-async def run_spam_task(
-    bot: Bot, bc_id: str, owner_id: int, chat_id: int, count: int, payload_text: str
-) -> None:
-    _wm_token = _WM_SKIP.set(True)  # спам-сообщения без подписи
-    try:
-        await _run_spam_task_inner(bot, bc_id, owner_id, chat_id, count, payload_text)
-    finally:
-        _WM_SKIP.reset(_wm_token)
-
-
-async def _run_spam_task_inner(
-    bot: Bot, bc_id: str, owner_id: int, chat_id: int, count: int, payload_text: str
-) -> None:
-    """Асинхронная отправка сообщений по команде .spam с защитой от FloodWait."""
-    key = (owner_id, chat_id)
-    try:
-        for _ in range(count):
-            try:
-                await bot.send_message(
-                    chat_id=chat_id,
-                    text=payload_text,
-                    business_connection_id=bc_id,
-                )
-            except TelegramRetryAfter as e:
-                await asyncio.sleep(e.retry_after + 0.5)
-                await bot.send_message(
-                    chat_id=chat_id,
-                    text=payload_text,
-                    business_connection_id=bc_id,
-                )
-            await asyncio.sleep(0.35)
-    except asyncio.CancelledError:
-        pass
-    except Exception as e:
-        logger.warning("Ошибка в .spam: %s", e)
-    finally:
-        if ACTIVE_SPAM_TASKS.get(key) is asyncio.current_task():
-            ACTIVE_SPAM_TASKS.pop(key, None)
-
-
 def _format_elapsed_ru(seconds: int) -> str:
     """Форматирует длительность отсутствия для .afk."""
     seconds = max(0, seconds)
@@ -4678,293 +4263,6 @@ def _register_fx_task(owner_id: int, chat_id: int, coro: Any) -> None:
     ACTIVE_FX_TASKS[key] = asyncio.create_task(_runner())
 
 
-async def run_type_effect(bot: Bot, bc_id: str, chat_id: int, raw_text: str) -> None:
-    """Команда .type — плавный эффект живой печати текста по буквам с курсором ▍."""
-    clean = raw_text[:400]
-    if not clean:
-        return
-    # Адаптивный шаг символов (максимум ~14 кадров, чтобы не ловить FloodWait)
-    step = max(1, (len(clean) + 13) // 14)
-    first_chunk = html.escape(clean[:step])
-    sent = await bot.send_message(
-        chat_id=chat_id,
-        text=f"{first_chunk}▍",
-        business_connection_id=bc_id,
-    )
-    pos = step
-    while pos < len(clean):
-        await asyncio.sleep(0.35)
-        pos = min(len(clean), pos + step)
-        chunk = html.escape(clean[:pos])
-        cursor = "▍" if pos < len(clean) else ""
-        if not await _safe_edit_business(bot, bc_id, chat_id, sent.message_id, f"{chunk}{cursor}"):
-            break
-    # Финальный чистый текст без курсора
-    await _safe_edit_business(bot, bc_id, chat_id, sent.message_id, html.escape(clean))
-
-
-async def run_boom_effect(
-    bot: Bot, bc_id: str, chat_id: int, seconds: int, body: str
-) -> None:
-    """Команда .boom — самоуничтожающееся сообщение с обратным отсчётом."""
-    sec = max(1, min(60, seconds))
-    safe_body = html.escape(body)
-    sent = await bot.send_message(
-        chat_id=chat_id,
-        text=f"{safe_body}\n\n<i>○ Исчезнет через {sec} сек.</i>",
-        business_connection_id=bc_id,
-    )
-
-    remaining = sec
-    while remaining > 0:
-        step = 1 if remaining <= 5 else (5 if remaining > 15 else 2)
-        sleep_time = min(step, remaining)
-        await asyncio.sleep(sleep_time)
-        remaining -= sleep_time
-        if remaining > 0:
-            await _safe_edit_business(
-                bot,
-                bc_id,
-                chat_id,
-                sent.message_id,
-                f"{safe_body}\n\n<i>○ Исчезнет через {remaining} сек.</i>",
-            )
-
-    await _safe_edit_business(bot, bc_id, chat_id, sent.message_id, "💥")
-    await asyncio.sleep(0.65)
-    mark_self_deleted(bc_id, sent.message_id)
-    with suppress(Exception):
-        await bot.delete_business_messages(
-            business_connection_id=bc_id,
-            message_ids=[sent.message_id],
-        )
-
-
-async def run_anim_effect(
-    bot: Bot, bc_id: str, chat_id: int, mode: str, extra_text: str = ""
-) -> None:
-    """Команда .anim (Plus) — анимации heart / load / matrix прямо в одном сообщении."""
-    mode = mode.lower().strip()
-
-    if mode in ("load", "загрузка"):
-        title = html.escape(extra_text or "Загрузка данных...")
-        frames = [
-            f"◈ <b>{title}</b>\n<code>[░░░░░░░░░░] 0%</code>",
-            f"◈ <b>{title}</b>\n<code>[▓▓░░░░░░░░] 20%</code>",
-            f"◈ <b>{title}</b>\n<code>[▓▓▓▓▓░░░░░] 50%</code>",
-            f"◈ <b>{title}</b>\n<code>[▓▓▓▓▓▓▓▓░░] 80%</code>",
-            f"◈ <b>{title}</b>\n<code>[▓▓▓▓▓▓▓▓▓▓] 100%</code>\n✓ <b>Готово!</b>",
-        ]
-        delay = 0.65
-    elif mode in ("matrix", "матрица"):
-        frames = [
-            "<code>&gt; init daruv_core.sh</code>\n<code>01001000 01100101</code>",
-            "<code>&gt; bypass_firewall --fast</code>\n<code>01101100 01101100 01101111</code>",
-            "<code>&gt; decrypting stream [██████░░░░] 62%</code>\n<code>01000100 01000001 01010010</code>",
-            "<code>&gt; decrypting stream [██████████] 100%</code>\n<code>ACCESS GRANTED</code>",
-            "◈ <b>DARUV TERMINAL</b>\n───────────────\n✓ Система синхронизирована · <code>status: OK</code>",
-        ]
-        delay = 0.7
-    else:
-        # По умолчанию heart (сердце)
-        frames = [
-            "🤍",
-            "🩷🤍🩷",
-            "🤍🩷🤍\n🩷❤️🩷\n🤍🩷🤍",
-            "🩷❤️🩷❤️🩷\n❤️💖❤️💖❤️\n🩷❤️💖❤️🩷\n  🩷❤️❤️🩷\n    ❤️",
-            "❤️💖❤️💖❤️\n💖💗💖💗💖\n❤️💖💗💖❤️\n  💖❤️❤️💖\n    💖",
-            "💗✨ <b>DARUV</b> ✨💗",
-        ]
-        delay = 0.65
-
-    sent = await bot.send_message(
-        chat_id=chat_id,
-        text=frames[0],
-        business_connection_id=bc_id,
-    )
-    for frame in frames[1:]:
-        await asyncio.sleep(delay)
-        if not await _safe_edit_business(bot, bc_id, chat_id, sent.message_id, frame):
-            break
-
-
-# ============================================================================
-# ВЕСЁЛЫЕ АНИМАЦИИ: 5 обычных + 5 Plus
-# ============================================================================
-
-FUN_FREE_CMDS: dict[str, str] = {
-    ".love": "love", ".любовь": "love", ".лав": "love",
-    ".dice": "dice", ".кубик": "dice",
-    ".coin": "coin", ".монета": "coin",
-    ".count": "count", ".отсчет": "count", ".отсчёт": "count",
-    ".8ball": "ball", ".шар": "ball",
-}
-FUN_PLUS_CMDS: dict[str, str] = {
-    ".slot": "slot", ".слот": "slot",
-    ".hack": "hack", ".взлом": "hack",
-    ".glitch": "glitch", ".глитч": "glitch",
-    ".rain": "rain", ".дождь": "rain",
-    ".rocket": "rocket", ".ракета": "rocket",
-}
-
-_BLANK = "\u3000"
-_HEART_SMALL = ["01010", "11111", "01110", "00100"]
-_HEART_BIG = ["0110110", "1111111", "1111111", "0111110", "0011100", "0001000"]
-
-
-def _heart_art(sym: str, rows: list[str]) -> str:
-    return "\n".join("".join(sym if c == "1" else _BLANK for c in r) for r in rows)
-
-
-def _keycap(n: int) -> str:
-    return "🔟" if n >= 10 else f"{n}\ufe0f\u20e3"
-
-
-def _build_fun_frames(key: str, arg: str, peer: str) -> tuple[list[str], float]:
-    """Собирает кадры анимации и задержку между ними (не быстрее 0.55 сек — защита от FloodWait)."""
-    arg = (arg or "").strip()
-
-    if key == "love":
-        name = html.escape(arg[:30])
-        tail = f"\n💌 <i>{name}</i>" if name else ""
-        big = lambda s: _heart_art(s, _HEART_BIG)  # noqa: E731
-        frames = [
-            "🤍",
-            "🩷  🤍  🩷",
-            _heart_art("🩷", _HEART_SMALL),
-            big("🩷"),
-            big("❤️"),
-            big("💖"),
-            big("❤️") + "\n\n<b>I</b>",
-            big("💖") + "\n\n<b>I ❤️</b>",
-            big("❤️") + "\n\n<b>I ❤️ U</b>",
-            big("💗") + "\n\n<b>I LOVE YOU</b>" + tail,
-            big("💖") + "\n\n✨ <b>I LOVE YOU</b> ✨" + tail,
-            big("💗") + "\n\n💞 <b>I LOVE YOU</b> 💞" + tail,
-        ]
-        return frames, 0.7
-
-    if key == "dice":
-        faces = "⚀⚁⚂⚃⚄⚅"
-        res = random.randint(1, 6)
-        frames = [f"🎲 <b>Бросаю кубик…</b>\n{random.choice(faces)}" for _ in range(5)]
-        frames.append(f"🎲 <b>Выпало: {res}</b>\n{faces[res - 1]}")
-        return frames, 0.6
-
-    if key == "coin":
-        result = random.choice(["🦅 <b>Орёл!</b>", "🌙 <b>Решка!</b>"])
-        frames = [
-            "🪙 <b>Подбрасываю…</b>",
-            "🪙 ⬆️",
-            "🪙 ⬆️⬆️",
-            "🪙 ⬆️⬆️⬆️",
-            "🪙 ⬇️⬇️",
-            "🪙 ⬇️",
-            result,
-        ]
-        return frames, 0.6
-
-    if key == "count":
-        try:
-            n = int(arg.split()[0]) if arg else 5
-        except ValueError:
-            n = 5
-        n = max(3, min(10, n))
-        frames = [f"{_keycap(i)}\n<i>Приготовься…</i>" for i in range(n, 0, -1)]
-        frames.append("🚀 <b>СТАРТ!</b> 🎉")
-        return frames, 0.9
-
-    if key == "ball":
-        answers = [
-            "✅ Да, определённо", "✅ Без сомнений", "✅ Скорее да",
-            "🤔 Пока неясно, спроси позже", "🤔 Сконцентрируйся и спроси ещё раз",
-            "❌ Скорее нет", "❌ Мой ответ — нет", "❌ Даже не думай",
-        ]
-        q = html.escape(arg[:120])
-        head = f"❓ <i>{q}</i>\n\n" if q else ""
-        frames = [
-            head + "🎱", head + "🎱 .", head + "🎱 . .", head + "🎱 . . .",
-            head + f"🎱 <b>{random.choice(answers)}</b>",
-        ]
-        return frames, 0.6
-
-    if key == "slot":
-        symbols = ["🍒", "🍋", "🍇", "🔔", "💎", "7️⃣"]
-        final = [random.choice(symbols) for _ in range(3)]
-        if random.random() < 0.15:
-            final = [final[0]] * 3
-
-        def board(reels: list[str]) -> str:
-            return "🎰 <b>SLOT</b> 🎰\n┏━━━━━━━━━┓\n┃ " + "  ".join(reels) + " ┃\n┗━━━━━━━━━┛"
-
-        frames = []
-        for step in range(9):
-            reels = [final[i] if step >= 3 + 2 * i else random.choice(symbols) for i in range(3)]
-            frames.append(board(reels))
-        if len(set(final)) == 1:
-            verdict = "💥 <b>ДЖЕКПОТ!</b> 💥"
-        elif len(set(final)) == 2:
-            verdict = "✨ Почти! Две одинаковые"
-        else:
-            verdict = "💨 Не повезло — крути ещё!"
-        frames.append(board(final) + "\n\n" + verdict)
-        return frames, 0.6
-
-    if key == "hack":
-        t = html.escape((arg or peer or "цель")[:40])
-        bar = lambda p: "█" * (p // 10) + "░" * (10 - p // 10)  # noqa: E731
-        frames = [
-            f"<code>&gt; target: {t}</code>\n<code>&gt; подключение…</code>",
-            f"<code>&gt; target: {t}</code>\n<code>&gt; сканирую порты [{bar(20)}] 20%</code>",
-            f"<code>&gt; обхожу защиту [{bar(50)}] 50%</code>",
-            f"<code>&gt; расшифровываю [{bar(80)}] 80%</code>",
-            f"<code>&gt; расшифровываю [{bar(100)}] 100%</code>",
-            "<code>&gt; ACCESS GRANTED ✓</code>\n<code>&gt; скачиваю данные…</code>",
-            f"💀 <b>{t}</b>\n───────────────\n😄 <i>Шутка! Ничего не взломано.</i>",
-        ]
-        return frames, 0.8
-
-    if key == "glitch":
-        text = (arg or "DARUV")[:60]
-        glyphs = "▒░▓█#@%&?!*"
-
-        def scramble(p: float) -> str:
-            return "".join(
-                random.choice(glyphs) if (ch != " " and random.random() < p) else ch for ch in text
-            )
-
-        frames = [f"<code>{html.escape(scramble(p))}</code>" for p in (0.9, 0.7, 0.5, 0.35, 0.2, 0.1)]
-        frames.append(f"<b>{html.escape(text)}</b>")
-        return frames, 0.6
-
-    if key == "rain":
-        parts = arg.split()
-        sym = html.escape(parts[0][:8]) if parts else "💧"
-        cols, rows_n = 7, 5
-        active = random.sample(range(cols), 5)
-        start = {c: random.randrange(rows_n) for c in active}
-        frames = []
-        for k in range(8):
-            grid = [[_BLANK] * cols for _ in range(rows_n)]
-            for c in active:
-                grid[(start[c] + k) % rows_n][c] = sym
-            frames.append("☁️☁️☁️☁️☁️☁️☁️\n" + "\n".join("".join(r) for r in grid))
-        frames.append("🌈 <b>Дождь закончился</b>")
-        return frames, 0.6
-
-    # rocket
-    width = 10
-    frames = ["🚀 <b>Запуск…</b>"]
-    for pos in range(width):
-        track = ["‧"] * width
-        if pos > 0:
-            track[pos - 1] = "🔥"
-        track[pos] = "🚀"
-        frames.append("".join(track))
-    frames += ["💥", "🌌 <b>Ракета в космосе</b> ✨"]
-    return frames, 0.6
-
-
 async def _play_frames(
     bot: Bot, bc_id: str, chat_id: int, frames: list[str], delay: float
 ) -> None:
@@ -4975,16 +4273,8 @@ async def _play_frames(
             break
 
 
-async def run_fun_effect(
-    bot: Bot, bc_id: str, chat_id: int, key: str, arg: str, peer_label: str
-) -> None:
-    """Весёлые анимации: .love .dice .coin .count .8ball (free) и .slot .hack .glitch .rain .rocket (Plus)."""
-    frames, delay = _build_fun_frames(key, arg, peer_label)
-    await _play_frames(bot, bc_id, chat_id, frames, delay)
-
-
 async def run_fake_action(bot: Bot, bc_id: str, chat_id: int, mode: str) -> None:
-    """Команда .fake (Plus) — удерживает статус «печатает / ГС / кружок» 30 секунд."""
+    """Бесплатный эффект: статус «печатает / ГС / кружок» около 30 секунд."""
     action_map = {
         "typing": "typing",
         "печать": "typing",
@@ -5005,107 +4295,34 @@ async def run_fake_action(bot: Bot, bc_id: str, chat_id: int, mode: str) -> None
 
 
 async def run_dox_prank(bot: Bot, bc_id: str, chat_id: int, target_label: str) -> None:
-    """
-    Команда .dox (Plus) — исключительно шуточная визуальная анимация поиска.
-    Никакие реальные данные не собираются: в финале выводятся белые квадратики ⬜.
-    """
-    safe_target = html.escape(target_label)
+    """Киношный вымышленный терминал: никаких запросов и персональных данных."""
+    target = html.escape(target_label[:80])
+    head = "◈ <b>DARUV // BLACK BOX</b>\n<b>ПРАНК / СИМУЛЯЦИЯ</b>\n───────────────\n"
     frames = [
-        (
-            f"◈ <b>DARUV OSINT · ПОИСК</b>\n"
-            f"───────────────\n"
-            f"○ Цель: <b>{safe_target}</b>\n"
-            f"○ Подключение к открытым узлам…\n"
-            f"<code>[▓▓░░░░░░░░] 18%</code>"
-        ),
-        (
-            f"◈ <b>DARUV OSINT · ПОИСК</b>\n"
-            f"───────────────\n"
-            f"○ Цель: <b>{safe_target}</b>\n"
-            f"○ Проверка цифрового следа и метаданных…\n"
-            f"<code>[▓▓▓▓▓░░░░░] 49%</code>"
-        ),
-        (
-            f"◈ <b>DARUV OSINT · ПОИСК</b>\n"
-            f"───────────────\n"
-            f"○ Цель: <b>{safe_target}</b>\n"
-            f"○ Сопоставление геолокации и оператора…\n"
-            f"<code>[▓▓▓▓▓▓▓▓░░] 83%</code>"
-        ),
-        (
-            f"◈ <b>DARUV OSINT · ДОСЬЕ НАЙДЕНО</b>\n"
-            f"───────────────\n"
-            f"○ Цель: <b>{safe_target}</b>\n"
-            f"○ Номер телефона: ⬜⬜⬜⬜⬜⬜⬜⬜⬜⬜\n"
-            f"○ Город проживания: ⬜⬜⬜⬜⬜⬜⬜⬜\n"
-            f"○ Провайдер: ⬜⬜⬜⬜⬜⬜⬜\n"
-            f"○ IP-адрес: ⬜⬜⬜.⬜⬜⬜.⬜.⬜⬜\n"
-            f"───────────────\n"
-            f"✓ <b>Поиск завершён</b> · <i>данные скрыты</i>"
-        ),
+        head + f"Сценарий для <b>{target}</b>\n\n<code>&gt; ВХОДЯЩИЙ СИГНАЛ…\n&gt; канал D-07 открыт\n[░░░░░░░░░░] 00%</code>",
+        head + "<b>СИГНАЛ ПЕРЕХВАЧЕН</b>\n\n<code>&gt; эхо: 07 / 19 / 31\n&gt; собираю цепь фрагментов\n[██░░░░░░░░] 23%</code>",
+        head + "<b>ТЁМНЫЙ АРХИВ // D-07</b>\n\n<code>▒░ 7A · FF · 03 · 9C ░▒\n&gt; зашифрованный слой найден\n[█████░░░░░] 51%</code>",
+        head + "<b>△ КРИТИЧЕСКИЙ ПОРОГ</b>\n\n<code>&gt; защита макета: 02%\n&gt; второй контур отключён\n[████████░░] 84%</code>",
+        head + "<b>ДОСЬЕ ГОТОВО К ОТКРЫТИЮ</b>\n\n<code>&gt; последний фрагмент…\n████ ▒▒▒▒ ████ ░░░░\n[█████████░] 99%</code>",
+        head + f"◉ <b>BLACK BOX РАСКРЫТ</b>\n\nОбъект сцены: <b>{target}</b>\nАрхив: <code>DARUV-07 / FICTION</code>\n<code>[██████████] 100%</code>\n\n<i>Это пранк. Реального поиска и личных данных здесь нет.</i>",
     ]
-    sent = await bot.send_message(
-        chat_id=chat_id,
-        text=frames[0],
-        business_connection_id=bc_id,
-    )
-    for frame in frames[1:]:
-        await asyncio.sleep(0.85)
-        if not await _safe_edit_business(bot, bc_id, chat_id, sent.message_id, frame):
-            break
+    await _play_frames(bot, bc_id, chat_id, frames, 1.0)
 
 
-async def run_snos_prank(
-    bot: Bot, bc_id: str, chat_id: int, target_label: str, reason: str
-) -> None:
-    """
-    Команда .snos (Plus) — исключительно шуточная визуальная анимация отправки жалоб.
-    Реальные жалобы не отправляются, аккаунты не удаляются.
-    """
-    safe_target = html.escape(target_label)
-    safe_reason = html.escape(reason or "Нарушение правил платформы Telegram")
+async def run_snos_prank(bot: Bot, bc_id: str, chat_id: int, target_label: str, reason: str) -> None:
+    """Напряжённая сцена разрушения виртуального щита, без действий с аккаунтом."""
+    target = html.escape(target_label[:80])
+    plot = html.escape((reason or "Испытание виртуального щита")[:160])
+    head = "△ <b>DARUV // RED PROTOCOL</b>\n<b>ПРАНК / СИМУЛЯЦИЯ</b>\n───────────────\n"
     frames = [
-        (
-            f"△ <b>СИСТЕМА МОДЕРАЦИИ · ОТПРАВКА</b>\n"
-            f"───────────────\n"
-            f"○ Объект: <b>{safe_target}</b>\n"
-            f"○ Отправка жалоб: <b>17 / 100</b>\n"
-            f"<code>[▓▓░░░░░░░░] 17%</code>"
-        ),
-        (
-            f"△ <b>СИСТЕМА МОДЕРАЦИИ · ОТПРАВКА</b>\n"
-            f"───────────────\n"
-            f"○ Объект: <b>{safe_target}</b>\n"
-            f"○ Отправка жалоб: <b>54 / 100</b>\n"
-            f"<code>[▓▓▓▓▓░░░░░] 54%</code>"
-        ),
-        (
-            f"△ <b>СИСТЕМА МОДЕРАЦИИ · ОТПРАВКА</b>\n"
-            f"───────────────\n"
-            f"○ Объект: <b>{safe_target}</b>\n"
-            f"○ Отправка жалоб: <b>89 / 100</b>\n"
-            f"<code>[▓▓▓▓▓▓▓▓▓░] 89%</code>"
-        ),
-        (
-            f"△ <b>ОТЧЁТ ПО ОБРАЩЕНИЮ</b>\n"
-            f"───────────────\n"
-            f"✓ <b>100 жалоб отправлены</b>\n"
-            f"○ Объект: <b>{safe_target}</b>\n"
-            f"○ Причина: <b>{safe_reason}</b>\n"
-            f"○ Статус: <b>Удаление аккаунта в течение 48 часов</b>\n"
-            f"───────────────\n"
-            f"◇ Заявка зафиксирована системой"
-        ),
+        head + f"Сценарий для <b>{target}</b>\nСюжет: <i>{plot}</i>\n\n<code>&gt; виртуальный контур создан\n[░░░░░░░░░░] 00%</code>",
+        head + "<b>КРАСНЫЙ ПРОТОКОЛ АКТИВЕН</b>\n\n<code>&gt; давление на щит: 21%\n&gt; первый рубеж пройден\n[██░░░░░░░░] 21%</code>",
+        head + "<b>△ КОНТУР НЕСТАБИЛЕН</b>\n\n<code>СЕКТОР A  ████  OFFLINE\nСЕКТОР B  ▓▓▒░  WARNING\n[█████░░░░░] 57%</code>",
+        head + "<b>КРИТИЧЕСКАЯ НАГРУЗКА</b>\n\n<code>&gt; виртуальный щит: 03%\n&gt; финальный импульс готов\n[████████░░] 86%</code>",
+        head + "<b>ИМПУЛЬС // 03 · 02 · 01</b>\n\n<code>▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓\n&gt; разрыв контура…\n[█████████░] 99%</code>",
+        head + f"◈ <b>ВИРТУАЛЬНЫЙ КОНТУР ОБРУШЕН</b>\n\nСценарий для <b>{target}</b> завершён.\n<code>[██████████] 100%</code>\n\n<i>Это пранк. Аккаунт в порядке: жалобы не отправлялись, блокировок нет.</i>",
     ]
-    sent = await bot.send_message(
-        chat_id=chat_id,
-        text=frames[0],
-        business_connection_id=bc_id,
-    )
-    for frame in frames[1:]:
-        await asyncio.sleep(0.8)
-        if not await _safe_edit_business(bot, bc_id, chat_id, sent.message_id, frame):
-            break
+    await _play_frames(bot, bc_id, chat_id, frames, 1.0)
 
 
 async def schedule_secret_delete(
@@ -5143,8 +4360,16 @@ async def send_saved_copy_to_owner(
 
 
 # ============================================================================
-# PLUS PACK · 19 новых команд (автоматизация, инструменты, приватность, визуал)
+# КАТАЛОГ КОМАНД · бесплатные эффекты и инструменты Plus
 # ============================================================================
+
+FREE_EFFECT_ALIASES: dict[str, str] = {
+    ".troll": "troll", ".тролль": "troll",
+    ".haha": "haha", ".хаха": "haha",
+    ".dox": "dox", ".докс": "dox",
+    ".snos": "snos", ".снос": "snos",
+    ".fake": "fake", ".фейк": "fake",
+}
 
 PACK_ALIASES: dict[str, str] = {
     ".later": "later", ".позже": "later",
@@ -5165,9 +4390,6 @@ PACK_ALIASES: dict[str, str] = {
     ".stats": "stats", ".стат": "stats",
     ".font": "font", ".шрифт": "font",
     ".quote": "quote", ".цитата": "quote",
-    ".timer": "timer", ".таймер": "timer",
-    ".haha": "haha", ".хаха": "haha",
-    ".troll": "troll", ".тролль": "troll",
     ".photo": "photo", ".фото": "photo",
     ".geo": "geo", ".гео": "geo",
 }
@@ -5175,96 +4397,19 @@ PACK_ALIASES: dict[str, str] = {
 PACK_TZ_DEFAULT: int = 3  # UTC+3 по умолчанию для .night / .bday / .stats
 PACK_COOLDOWN: dict[tuple, float] = {}
 
-KNOWN_OWNER_CMDS: tuple[str, ...] = tuple(sorted({
-    ".afk",
-    ".anim",
-    ".antimute",
-    ".auto",
-    ".bday",
-    ".boom",
-    ".calc",
-    ".clear",
-    ".dox",
-    ".editlog",
-    ".export",
-    ".fake",
-    ".font",
-    ".greet",
-    ".later",
-    ".mute",
-    ".nick",
-    ".night",
-    ".ping",
-    ".photo",
-    ".фото",
-    ".geo",
-    ".гео",
-    ".qr",
-    ".quote",
-    ".react",
-    ".remind",
-    ".save",
-    ".secret",
-    ".snos",
-    ".spam",
-    ".stats",
-    ".stop",
-    ".stt",
-    ".timer",
-    ".haha",
-    ".хаха",
-    ".troll",
-    ".тролль",
-    ".tpl",
-    ".tr",
-    ".tts",
-    ".type",
-    ".unmute",
-    ".watch",
-    ".автоответ",
-    ".аним",
-    ".антимут",
-    ".афк",
-    ".бомба",
-    ".голос",
-    ".докс",
-    ".др",
-    ".кьюар",
-    ".мут",
-    ".напомни",
-    ".ник",
-    ".ночь",
-    ".очистить",
-    ".перевод",
-    ".печать",
-    ".пинг",
-    ".позже",
-    ".приветствие",
-    ".размут",
-    ".расшифровка",
-    ".реакция",
-    ".редакт",
-    ".сейв",
-    ".секрет",
-    ".следить",
-    ".снос",
-    ".спам",
-    ".стат",
-    ".стоп",
-    ".счет",
-    ".счёт",
-    ".таймер",
-    ".фейк",
-    ".цитата",
-    ".шаблон",
-    ".шрифт",
-    ".экспорт",
-}, key=len, reverse=True))
+KNOWN_OWNER_CMDS: tuple[str, ...] = tuple(sorted(
+    set(PACK_ALIASES) | set(FREE_EFFECT_ALIASES) | {
+        ".mute", ".мут", ".unmute", ".размут", ".stop", ".стоп", ".ping", ".пинг",
+        ".editlog", ".редакт", ".secret", ".секрет", ".afk", ".афк",
+        ".react", ".реакция", ".save", ".сейв", ".antimute", ".антимут", ".clear", ".очистить",
+    }, key=len, reverse=True,
+))
 # ============================================================================
-# 20 БЕСПЛАТНЫХ КОМАНД (минимализм: короткие ответы, без лишнего)
+# БЕСПЛАТНЫЕ ИНСТРУМЕНТЫ И СТАТИЧЕСКИЕ ИГРОВЫЕ ОТВЕТЫ
 # ============================================================================
 
 FREE_ALIASES: dict[str, str] = {
+    ".compliment": "compliment", ".комплимент": "compliment",
     ".time": "time", ".время": "time",
     ".year": "year", ".год": "year",
     ".rand": "rand", ".число": "rand",
@@ -5286,6 +4431,12 @@ FREE_ALIASES: dict[str, str] = {
     ".pct": "pct", ".процент": "pct",
     ".age": "age", ".возраст": "age",
 }
+
+_COMPLIMENTS = [
+    "Ты сегодня выглядишь как повод улыбнуться ✨", "С тобой любой день на 100% лучше 💗",
+    "Твоей харизме нужен отдельный паспорт 😎", "Ты — мой любимый звук уведомления 🔔",
+    "Если бы милота была спортом, ты бы взял(а) золото 🥇", "Ты красивее, чем закат без фильтров 🌅",
+]
 
 _RU_DAYS = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
 _RU_MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля",
@@ -5419,6 +4570,10 @@ async def handle_free_command(
     rep = message.reply_to_message
     rep_text = ((rep.text or rep.caption or "") if rep else "").strip()
     src = arg.strip() or rep_text
+
+    if name == "compliment":
+        await say(random.choice(_COMPLIMENTS))
+        return
 
     if name == "time":
         now, label = _free_now(arg)
@@ -5634,10 +4789,9 @@ def normalize_dot_command(text: str) -> str:
         return text
     candidate = "." + m.group(1)
     cmd, _ = split_owner_command(candidate)
-    extra = ("DL_ALIASES", "LOL_FREE_CMDS", "LOL_PLUS_CMDS", "TT_ADMIN_CMDS")
+    extra = ("DL_ALIASES",)
     known = cmd in _KNOWN_CMD_SET or any(cmd in globals().get(n, {}) for n in extra)
     return candidate if known else text
-
 
 
 def split_owner_command(raw_text: str) -> tuple[str, str]:
@@ -5646,16 +4800,17 @@ def split_owner_command(raw_text: str) -> tuple[str, str]:
     cmd = parts[0].lower()
     arg = parts[1].strip() if len(parts) > 1 else ""
     if cmd in _KNOWN_CMD_SET or any(
-        cmd in globals().get(n, {}) for n in ("DL_ALIASES", "LOL_FREE_CMDS", "LOL_PLUS_CMDS", "TT_ADMIN_CMDS")
+        cmd in globals().get(n, {}) for n in ("DL_ALIASES",)
     ):
         return cmd, arg
     for known in KNOWN_OWNER_CMDS:
         if cmd.startswith(known) and len(cmd) > len(known):
             rest = parts[0][len(known):]
-            if rest[0].isdigit() or not rest[0].isalpha() or len(known) >= 4:
+            # Склеенный числовой аргумент (.mute10m) допустим. Произвольный
+            # буквенный хвост — другая команда: .ttstory не должна стать .tts.
+            if rest[0].isdigit() or not rest[0].isalpha():
                 return known, (rest + (" " + arg if arg else "")).strip()
     return cmd, arg
-
 
 
 def _pack_init_tables() -> None:
@@ -6071,7 +5226,7 @@ async def pack_scheduler_loop(bot: Bot) -> None:
             if time.time() - last_backup_check >= 60:
                 last_backup_check = time.time()
                 try:
-                    create_database_backup_if_due()
+                    await asyncio.to_thread(create_database_backup_if_due)
                 except Exception:
                     logger.exception("Не удалось создать ежедневную резервную копию Daruv")
             if time.time() - last_billing >= 60:
@@ -6132,33 +5287,6 @@ async def pack_scheduler_loop(bot: Bot) -> None:
         except Exception as e:
             logger.debug("Ошибка планировщика: %s", e)
         await asyncio.sleep(5)
-
-
-# ---------- таймер ----------
-
-async def run_timer_effect(bot: Bot, bc_id: str, chat_id: int, seconds: int, label: str) -> None:
-    def fmt(s: int) -> str:
-        h, rem = divmod(s, 3600)
-        m, sec = divmod(rem, 60)
-        return f"{h:d}:{m:02d}:{sec:02d}" if h else f"{m:02d}:{sec:02d}"
-
-    tag = f" · {html.escape(label)}" if label else ""
-    sent = await bot.send_message(
-        chat_id=chat_id, text=f"◈ <b>{fmt(seconds)}</b>{tag}", business_connection_id=bc_id
-    )
-    remaining = seconds
-    try:
-        while remaining > 0:
-            step = 1 if remaining <= 10 else (2 if remaining <= 60 else 5)
-            step = min(step, remaining)
-            await asyncio.sleep(step)
-            remaining -= step
-            if remaining > 0:
-                await _safe_edit_business(bot, bc_id, chat_id, sent.message_id, f"◈ <b>{fmt(remaining)}</b>{tag}")
-        await _safe_edit_business(bot, bc_id, chat_id, sent.message_id, f"✓ <b>Время вышло!</b>{tag}")
-    except asyncio.CancelledError:
-        await _safe_edit_business(bot, bc_id, chat_id, sent.message_id, f"○ <b>Таймер остановлен</b>{tag}")
-        raise
 
 
 # ---------- .haha / .troll (шуточные эффекты) ----------
@@ -6248,6 +5376,30 @@ async def run_troll_effect(bot: Bot, bc_id: str, chat_id: int) -> None:
 # ---------- обработчик команд ----------
 
 _TR_LANGS = {"ru", "en", "de", "fr", "es", "it", "pt", "tr", "uk", "pl", "ja", "ko", "ar", "zh", "cs", "nl"}
+
+
+async def handle_free_effect(
+    bot: Bot, message: Message, owner_id: int, bc_id: str, chat_id: int,
+    name: str, arg: str, peer_label: str,
+) -> None:
+    """Все пять эффектов доступны без Plus; платные утилиты сюда не попадают."""
+    if name in ("haha", "troll") and not _pk_cooldown((name, owner_id, chat_id), 20.0):
+        _pk_note(bot, bc_id, chat_id, "○ Этот эффект можно повторить через 20 секунд.", 3.0)
+        return
+    if name == "haha":
+        effect = run_haha_effect(bot, bc_id, chat_id, owner_id,
+                                 message.reply_to_message.message_id if message.reply_to_message else None)
+    elif name == "troll":
+        effect = run_troll_effect(bot, bc_id, chat_id)
+    elif name == "dox":
+        effect = run_dox_prank(bot, bc_id, chat_id, arg or peer_label)
+    elif name == "snos":
+        effect = run_snos_prank(bot, bc_id, chat_id, peer_label, arg)
+    elif name == "fake":
+        effect = run_fake_action(bot, bc_id, chat_id, arg.split()[0] if arg else "typing")
+    else:
+        return
+    _register_fx_task(owner_id, chat_id, effect)
 
 
 async def handle_pack_command(
@@ -6772,32 +5924,6 @@ async def handle_pack_command(
             await _pk_say(bot, bc_id, chat_id, f"❝ <i>{html.escape(text[:800])}</i> ❞\n— <b>{html.escape(author)}</b>")
         return
 
-    # ===== .haha / .troll =====
-    if name in ("haha", "troll"):
-        if not _pk_cooldown((name, owner_id, chat_id), 20.0):
-            note("○ Подожди пару секунд перед повтором.", 3.0)
-            return
-        effect = (
-            run_haha_effect(
-                bot, bc_id, chat_id, owner_id,
-                message.reply_to_message.message_id if message.reply_to_message else None,
-            )
-            if name == "haha"
-            else run_troll_effect(bot, bc_id, chat_id)
-        )
-        _register_fx_task(owner_id, chat_id, effect)
-        return
-
-    # ===== .timer =====
-    if name == "timer":
-        parts = arg.split(maxsplit=1)
-        secs, _ = parse_duration(parts[0]) if parts else (0, "")
-        if secs <= 0 or secs > 3600:
-            note("○ Формат: <code>.timer 90s [подпись]</code> (до 1 часа)", 4.0)
-            return
-        _register_fx_task(owner_id, chat_id, run_timer_effect(bot, bc_id, chat_id, secs, parts[1] if len(parts) > 1 else ""))
-        return
-
 
 # Медиа, которые уже начали сохраняться / сохранены.
 # Общий ключ нужен, чтобы ранний захват и сохранение из reply не дублировали файл.
@@ -7232,628 +6358,16 @@ async def on_private_download(message: Message, bot: Bot) -> None:
 
 
 # ============================================================================
-# РОМАНТИКА, ПРИКОЛЫ, АНИМАЦИИ И СПАМ
-# ============================================================================
-
-LOL_FREE_CMDS: dict[str, str] = {
-    ".confess": "confess", ".признание": "confess",
-    ".why": "why", ".почему": "why",
-    ".compliment": "compliment", ".комплимент": "compliment",
-    ".hug": "hug", ".обнять": "hug",
-    ".kiss": "kiss", ".поцелуй": "kiss",
-    ".miss": "miss", ".скучаю": "miss",
-    ".morning": "morning", ".утро": "morning",
-    ".sleep": "sleep", ".споки": "sleep",
-    ".sorry": "sorry", ".прости": "sorry",
-    ".meet": "meet", ".свидание": "meet",
-    ".iq": "iq", ".айкью": "iq",
-    ".lie": "lie", ".детектор": "lie",
-    ".who": "who", ".кто": "who",
-    ".cat": "cat", ".котик": "cat",
-    # новогодние
-    ".snow": "snow", ".снег": "snow",
-    ".tree": "tree", ".ёлка": "tree", ".елка": "tree",
-    ".gift": "gift", ".подарок": "gift",
-    ".ny": "ny", ".нг": "ny",
-    # жёсткие анимации
-    ".ufo": "ufo", ".нло": "ufo",
-    ".shark": "shark", ".акула": "shark",
-    ".tornado": "tornado", ".торнадо": "tornado",
-    ".disco": "disco", ".диско": "disco",
-}
-LOL_PLUS_CMDS: dict[str, str] = {
-    ".ask": "ask", ".встречаться": "ask",
-    ".letter": "letter", ".письмо": "letter",
-    ".bouquet": "bouquet", ".букет": "bouquet",
-    ".fireworks": "fireworks", ".салют": "fireworks",
-    ".hearts": "hearts", ".сердца": "hearts",
-    ".meter": "meter", ".лавметр": "meter",
-    ".wave": "wave", ".волна": "wave",
-    ".explode": "explode", ".взрыв": "explode",
-    ".lovespam": "lovespam", ".люблю": "lovespam",
-    ".wake": "wake", ".буди": "wake",
-    ".ladder": "ladder", ".лесенка": "ladder",
-    ".espam": "espam", ".эмоспам": "espam",
-    ".present": "present", ".сюрприз": "present",
-    ".xmas": "xmas", ".праздник": "xmas",
-    ".santa": "santa", ".дедмороз": "santa",
-    ".blizzard": "blizzard", ".метель": "blizzard",
-    ".nyspam": "nyspam", ".поздрав": "nyspam",
-}
-
-_WHY_LINES = [
-    "ты смеёшься так, что я тоже начинаю улыбаться", "с тобой даже молчать не скучно",
-    "ты помнишь мелочи, о которых я уже забыл(а)", "твоё «доброе утро» чинит весь день",
-    "ты настоящая(-ий), без масок", "рядом с тобой я спокоен(-йна)",
-    "ты умеешь поддержать одним сообщением", "у тебя самая красивая улыбка",
-    "с тобой хочется строить планы", "ты — это ты, и этого достаточно",
-]
-_COMPLIMENTS = [
-    "Ты сегодня выглядишь как повод улыбнуться ✨", "С тобой любой день на 100% лучше 💗",
-    "Твоей харизме нужен отдельный паспорт 😎", "Ты — мой любимый звук уведомления 🔔",
-    "Если бы милота была спортом, ты бы взял(а) золото 🥇", "Ты красивее, чем закат без фильтров 🌅",
-]
-_WHO_LINES = [
-    "первым напишет «скучаю»", "дольше собирается", "съест последний кусок пиццы",
-    "уснёт во время фильма", "первым обидится и первым простит", "потеряется с картой в руках",
-    "будет отвечать «5 минут» целый час", "ревнует сильнее",
-]
-
-
-# ============================================================================
-# НОВЫЙ ГОД И «ЖЁСТКИЕ» АНИМАЦИИ
-# ============================================================================
-
-def _ny_tree(level: int, lights: bool = False, gifts: bool = False) -> str:
-    W = _BLANK
-    rows = ["✨" + W * 3 + "⭐️" + W * 3 + "✨"]  # первая строка не должна начинаться с пробела
-    for i in range(min(level, 5)):
-        w = (1, 3, 5, 7, 9)[i]
-        cells = "".join(
-            random.choice(("🔴", "🟡", "🔵", "🟣", "🟢", "🟢", "🟢")) if (lights and w > 1) else "🟢"
-            for _ in range(w)
-        )
-        rows.append(W * ((9 - w) // 2) + cells)
-    if level >= 5:
-        rows.append(W * 4 + "🟫")
-    if gifts:
-        rows.append(W * 2 + "🎁" + W + "🎁" + W + "🎁")
-    return "\n".join(rows)
-
-
-def _ny_snowfall(count: int, cols: int = 8, rows_n: int = 5) -> list[str]:
-    frames = []
-    active = random.sample(range(cols), min(cols, 6))
-    start = {c: random.randrange(rows_n) for c in active}
-    sym = {c: random.choice(("❄️", "❄️", "✨")) for c in active}
-    for k in range(count):
-        grid = [[_BLANK] * cols for _ in range(rows_n)]
-        for c in active:
-            grid[(start[c] + k) % rows_n][c] = sym[c]
-        frames.append("☁️" * cols + "\n" + "\n".join("".join(r) for r in grid) + "\n" + "⬜" * cols)
-    return frames
-
-
-def _ny_blizzard(count: int, cols: int = 9, rows_n: int = 6) -> list[str]:
-    frames = []
-    for k in range(count):
-        grid = [[_BLANK] * cols for _ in range(rows_n)]
-        for _ in range(min(30, 6 + k * 2)):
-            grid[random.randrange(rows_n)][random.randrange(cols)] = random.choice(("❄️", "❄️", "💨"))
-        pile = "⬜" * cols
-        frames.append("🌬 <b>МЕТЕЛЬ</b>\n" + "\n".join("".join(r) for r in grid) + "\n" + pile)
-    return frames
-
-
-def _ny_frames(key: str, arg: str, peer: str) -> Optional[tuple[list[str], float]]:
-    """Новогодние и «жёсткие» анимации. None — ключ не отсюда."""
-    W = _BLANK
-    safe = html.escape(arg.strip()[:200])
-    to = f", {safe}" if safe else ""
-
-    if key == "snow":
-        return _ny_snowfall(10) + ["☃️ <b>Снег пошёл</b>\n<i>Самое время за мандаринами 🍊</i>"], 0.6
-
-    if key == "tree":
-        frames = [_ny_tree(level) for level in range(6)]
-        frames += [_ny_tree(5, lights=True) for _ in range(4)]
-        frames.append(_ny_tree(5, True, True) + f"\n\n🎄 <b>С Новым годом{to}!</b> 🎉")
-        return frames, 0.7
-
-    if key == "gift":
-        prizes = [
-            "🧸 Плюшевый мишка", "🍊 Ящик мандаринов", "☕️ Кофе от судьбы", "😴 Лишний час сна",
-            "🤗 Обнимашка по первому требованию", "🍰 Тортик, который не толстит",
-            "🛋 День без дел", "🎮 Хорошее настроение на весь год", "💸 Вечный запас денег (в мечтах)",
-        ]
-        return [
-            "🎁", "🎁 ✨", "🎁 <i>что там внутри?</i>", "📦 <i>трясу…</i>", "📦💥", "🎀", "✨🎁✨",
-            f"🎁 <b>Твой подарок{to}:</b>\n{random.choice(prizes)}",
-        ], 0.75
-
-    if key == "ny":
-        now = _pk_local_now()
-        if now.month == 1 and now.day <= 20:
-            return ["🥂", "🎆", f"🎉 <b>С Новым {now.year} годом!</b> 🥂"], 0.9
-        target = datetime(now.year + 1, 1, 1)
-        start = datetime(now.year, 1, 1)
-        pct = (now - start).total_seconds() / (target - start).total_seconds() * 100
-        left = target - now
-        days, hours, mins = left.days, left.seconds // 3600, left.seconds % 3600 // 60
-        head = f"🎄 <b>До Нового {target.year} года</b>"
-        frames = ["🕛", "🎄 <i>считаю…</i>"]
-        frames += [f"{head}\n{_bar(pct * p, 14)} {pct * p:.0f}%" for p in (0.3, 0.6, 0.9, 1.0)]
-        frames.append(f"{head}\n{_bar(pct, 14)} {pct:.0f}%\n\n⏳ <b>{days} дн. {hours} ч. {mins} мин.</b>\n<i>Загадывай желание ✨</i>")
-        return frames, 0.7
-
-    if key == "ufo":
-        def scene(pos: int, beam: bool, cow: Optional[int]) -> str:
-            rows = ["👽 <b>ТРЕВОГА · НЛО</b>", W * pos + "🛸" + W * (8 - pos)]
-            for r in (1, 2):
-                cells = [W] * 9
-                if beam:
-                    cells[4] = "✨"
-                if cow is not None and cow == 3 - r:
-                    cells[4] = "🐄"
-                rows.append("".join(cells))
-            ground = ["🌱"] * 9
-            if cow == 0:
-                ground[4] = "🐄"
-            rows.append("".join(ground))
-            return "\n".join(rows)
-
-        frames = [scene(p, False, 0) for p in range(5)]
-        frames += [scene(4, True, 0), scene(4, True, 1), scene(4, True, 2), scene(4, True, None), scene(4, False, None)]
-        frames += [scene(p, False, None) for p in range(5, 9)]
-        frames.append("🛸💨 <b>Корова похищена</b>\n<i>Инопланетяне оценили молоко 🥛</i>")
-        return frames, 0.6
-
-    if key == "shark":
-        def scene(under: dict[int, str], surf: dict[int, str]) -> str:
-            top = ["🌊"] * 9
-            low = ["🌊"] * 9
-            for c, e in surf.items():
-                top[c] = e
-            for c, e in under.items():
-                low[c] = e
-            return "☀️\n" + "".join(top) + "\n" + "".join(low) + "\n" + "🌊" * 9
-
-        frames = []
-        for sx in range(6):
-            under = {sx: "🦈"}
-            if sx:
-                under[sx - 1] = "🫧"
-            frames.append(scene(under, {6: "🏊", 7: "🛟"}))
-        frames += [
-            scene({6: "🦈", 5: "🫧"}, {6: "😱", 7: "🛟"}),
-            scene({7: "🦈"}, {6: "😱", 7: "💥"}),
-            scene({7: "🦈", 8: "🛟"}, {6: "😅"}),
-            scene({8: "🦈"}, {6: "🏊"}),
-            "🦈🛟 <b>Акула украла круг</b>\n<i>Пловец цел, круг не вернуть 😅</i>",
-        ]
-        return frames, 0.6
-
-    if key == "tornado":
-        objs = [(1, "🏠"), (3, "🌳"), (5, "🚗"), (7, "🐄")]
-
-        def scene(c: int) -> str:
-            sky, air, mid, ground = ["☁️"] * 9, [W] * 9, [W] * 9, ["🟫"] * 9
-            for oc, e in objs:
-                d = oc - c
-                if d < -1:
-                    continue
-                (sky if d == 0 else air if abs(d) == 1 else mid)[oc] = e
-            if 0 <= c <= 8:
-                air[c] = mid[c] = "🌪"
-            return "🌪 <b>ТОРНАДО</b>\n" + "".join(sky) + "\n" + "".join(air) + "\n" + "".join(mid) + "\n" + "".join(ground)
-
-        frames = [scene(c) for c in range(-1, 10)]
-        frames.append("🌪 <b>Торнадо ушёл</b>\n<i>Корова в космосе, дом в Канзасе 🐄</i>")
-        return frames, 0.6
-
-    if key == "disco":
-        squares = "🟥🟧🟨🟩🟦🟪"
-        frames = []
-        for _ in range(12):
-            body = "\n".join("".join(random.choice(squares) for _ in range(7)) for _ in range(3))
-            frames.append(f"🪩 <b>DISCO</b>\n{body}")
-        frames.append("🪩🕺💃🪩\n<b>Вечеринка началась!</b>")
-        return frames, 0.6
-
-    if key == "xmas":
-        frames = _ny_snowfall(3)
-        frames += [_ny_tree(level) for level in range(6)]
-        frames += [_ny_tree(5, lights=True) for _ in range(3)]
-        frames += ["🎆 🎇 🎆\n" + _ny_tree(5, True, True), "🎇 🎆 🎇\n" + _ny_tree(5, True, True)]
-        frames.append(
-            _ny_tree(5, True, True)
-            + f"\n\n🎆 <b>С Новым годом{to}!</b> 🎆\n<i>Пусть всё задуманное сбудется ✨</i>"
-        )
-        return frames, 0.7
-
-    if key == "santa":
-        body = safe or "С Новым годом! Пусть исполнится всё, что ты загадал(а)"
-        frames = []
-        for p in range(8):
-            frames.append("⭐️" + W + "✨" + W + "⭐️\n" + W * p + "🎅🛷\n" + "🌲🏠" * 4)
-        frames += ["📜 <i>Дед Мороз пишет письмо…</i>", "📜✍️ <i>…</i>",
-                   f"🎅 <b>Дед Мороз передаёт:</b>\n───────────────\n<i>{body}</i>\n\n🎁"]
-        return frames, 0.65
-
-    if key == "blizzard":
-        frames = _ny_blizzard(12)
-        frames.append("☃️ <b>Всё замело</b>\n" + "⬜" * 9 + "\n" + "⬜" * 9 + "\n<i>Выходить не обязательно 😌</i>")
-        return frames, 0.6
-
-    return None
-
-
-def _gift_keyboard(owner_id: int) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        styled_btn("🎁 Открыть подарок", style="success", callback_data=f"gift:{owner_id}")
-    ]])
-
-
-@router.callback_query(F.data.startswith("gift:"))
-async def cb_gift_open(callback: CallbackQuery, bot: Bot) -> None:
-    owner_id = int(callback.data.split(":")[1])
-    msg = callback.message
-    owner = db.get_user(owner_id)
-    if not msg or not owner or not owner["business_connection_id"]:
-        await callback.answer()
-        return
-    if callback.from_user.id == owner_id:
-        await callback.answer("🤫 Подарок открывает собеседник", show_alert=True)
-        return
-    if callback.from_user.id != msg.chat.id:
-        await callback.answer()
-        return
-    row = db.conn.execute(
-        "SELECT text FROM gift_notes WHERE chat_id=? AND message_id=?", (msg.chat.id, msg.message_id)
-    ).fetchone()
-    if not row:
-        await callback.answer("🎁 Уже открыт")
-        return
-    db.conn.execute("DELETE FROM gift_notes WHERE chat_id=? AND message_id=?", (msg.chat.id, msg.message_id))
-    db.conn.commit()
-    await callback.answer("🎁")
-    bc_id = owner["business_connection_id"]
-    steps = ["🎁 <i>Открываю…</i>", "🎀", "✨🎁✨", f"🎁 <b>С Новым годом!</b>\n───────────────\n<i>{html.escape(row['text'])}</i>\n\n🎄✨"]
-    for step in steps:
-        with suppress(Exception):
-            await bot.edit_message_text(
-                chat_id=msg.chat.id, message_id=msg.message_id, business_connection_id=bc_id, text=step
-            )
-        await asyncio.sleep(0.8)
-    with suppress(Exception):
-        await bot.send_message(owner_id, f"🎁 <b>{html.escape(callback.from_user.full_name)}</b> открыл(а) твой подарок!")
-
-
-def _lol_frames(key: str, arg: str, peer: str) -> tuple[list[str], float]:
-    special = _ny_frames(key, arg, peer)
-    if special:
-        return special
-    safe = html.escape(arg.strip()[:200])
-    name = safe or ""
-    to = f", {name}" if name else ""
-    if key == "confess":
-        return [
-            "🥺", "🥺 <i>Мне нужно кое-что сказать…</i>", "👉👈 <i>Только не смейся…</i>",
-            "💓 <i>Я долго не решался(-ась)…</i>", "💓💓 <i>Когда ты пишешь, я улыбаюсь…</i>",
-            "💗💗💗 <i>В общем…</i>", f"❤️ <b>Ты мне очень нравишься{to}</b> ❤️",
-        ], 1.4
-    if key == "hug":
-        return ["🧍        🧍", "🧍    🧍", "🚶🧍", "🫂", f"🫂💞 <b>Крепко обнимаю{to}</b>"], 0.8
-    if key == "kiss":
-        return ["😗", "😗      💋", "😗   💋", "😗💋", f"😚💞 <b>Чмок{to}!</b>"], 0.7
-    if key == "miss":
-        return ["📱", "📱 <i>проверяю, написал(а) ли ты…</i>", "📱 <i>проверяю ещё раз…</i>",
-                "🥲 <i>и ещё раз…</i>", f"🤍 <b>Я скучаю{to}</b>"], 1.1
-    if key == "morning":
-        return ["🌑", "🌘", "🌗", "🌅", f"☀️ <b>Доброе утро{to}!</b>\n<i>Пусть день будет лёгким ☕️</i>"], 0.8
-    if key == "sleep":
-        return ["🌆", "🌃", "🌙", "🌙 ⭐️", f"🌙 ⭐️ 💤 <b>Сладких снов{to}</b>\n<i>Приснись мне</i>"], 0.8
-    if key == "sorry":
-        return ["🥺", "👉👈", "🥺 <i>Я был(а) не прав(а)…</i>", f"💐 <b>Прости меня{to}</b>\n<i>Мир?</i> 🤝"], 1.1
-    if key == "meet":
-        where = safe or "гулять"
-        return ["📅 <i>Проверяю расписание…</i>", "📅 <i>Свободный вечер найден!</i>",
-                f"💌 <b>Приглашение</b>\n───────────────\n📍 {where}\n👥 Только мы двое\n\n<b>Пойдёшь?</b> 🥰"], 1.0
-    if key == "iq":
-        target = safe or html.escape(peer)
-        score = random.choice([random.randint(1, 20), random.randint(70, 160), 228, 300])
-        return ["🧠 <i>Сканирую мозг…</i>", "🧠 ▓▓▓░░░░ 41%", "🧠 ▓▓▓▓▓▓▓ 100%",
-                f"🧠 IQ · <b>{target}</b>: <b>{score}</b>\n<i>Наука в шоке (это шутка) 😄</i>"], 0.8
-    if key == "lie":
-        verdict = random.choice(["✅ <b>Чистая правда</b>", "❌ <b>ВРЁТ!</b> 🚨", "🤨 <b>Что-то недоговаривает…</b>"])
-        return ["🔍 <i>Подключаю детектор лжи…</i>", "📈 ╱╲╱╲___", "📈 ╱╲╱╲╱╲╱╲", f"{verdict}\n<i>Детектор шуточный 😄</i>"], 0.9
-    if key == "cat":
-        return ["🐾", "🐾 🐾", "🐾 🐾 🐾", "<code> /\\_/\\\n( o.o )\n > ^ &lt;</code>",
-                "<code> /\\_/\\\n( -.- )\n > ^ &lt;</code>", f"<code> /\\_/\\\n( ^.^ )\n > ♥ &lt;</code>\n<b>мяу{to}</b>"], 0.7
-    if key == "letter":
-        body = safe or "Ты — самое хорошее, что есть в моих чатах."
-        return ["✉️", "📩 <i>Тебе письмо…</i>", "📨 <i>Открываю…</i>",
-                f"💌 <b>Письмо для тебя</b>\n───────────────\n<i>{body}</i>\n\n🤍"], 1.1
-    if key == "bouquet":
-        return ["🌱", "🌿", "🌿🌷", "🌷🌹🌷", "🌸🌷🌹🌷🌸\n      🎀",
-                f"🌺🌸🌼🌸🌺\n🌸🌷🌹🌷🌸\n      🎀\n\n💐 <b>Это тебе{to}</b>"], 0.8
-    if key == "fireworks":
-        return ["🌃\n\n　　　·", "🌃\n　　　🎇\n　　　·", "　✨　　\n　🎆　✨\n　　　·", "🎆　　🎇\n　✨🎆✨\n🎇　　🎆",
-                "✨🎆✨🎇✨\n🎇✨🎆✨🎇\n✨🎇✨🎆✨", f"🎉 <b>{safe or 'УРА!'}</b> 🎉"], 0.7
-    if key == "hearts":
-        colors = ["❤️", "🧡", "💛", "💚", "💙", "💜", "🩷"]
-        frames = [_heart_art(c, _HEART_BIG) for c in colors]
-        frames.append(_heart_art("🩷", _HEART_BIG) + (f"\n\n<b>{safe}</b>" if safe else ""))
-        return frames, 0.65
-    if key == "meter":
-        target = safe or html.escape(peer)
-        frames = [f"💘 <b>Лавметр</b>\n{_bar(p, 12)} {p}%" for p in (8, 27, 49, 68, 86, 99)]
-        frames.append(f"💘 <b>Лавметр · {target}</b>\n{_bar(100, 12)} <b>∞%</b>\n<i>Прибор сломался от такой любви 🔥</i>")
-        return frames, 0.65
-    if key == "wave":
-        sym = html.escape((arg.split() or ["🌊"])[0][:8])
-        shape = [1, 2, 3, 4, 5, 4, 3, 2]
-        return [
-            "\n".join(sym * shape[(i + k) % len(shape)] for i in range(5)) for k in range(10)
-        ], 0.6
-    # explode
-    return ["💣", "💣 <b>3</b>", "💣 <b>2</b>", "💣 <b>1</b>", "💥", "🔥💥🔥\n💥🔥💥\n🔥💥🔥",
-            "💨　💨　💨", f"😎 <b>{safe or 'БУМ!'}</b>"], 0.7
-
-
-def _ask_keyboard(owner_id: int, tries: int) -> InlineKeyboardMarkup:
-    yes = styled_btn(["💗 Да", "💗 ДА", "💗💗 ДА 💗💗", "💗 ДА, КОНЕЧНО 💗", "💍 ДА!!! 💍"][min(tries, 4)],
-                     style="success", callback_data=f"ask:{owner_id}:y:{tries}")
-    row = [yes]
-    if tries < 4:
-        label = ["Нет", "Точно нет?", "Подумай ещё…", "ну пожалуйста 🥺"][tries]
-        row.append(styled_btn(label, callback_data=f"ask:{owner_id}:n:{tries}"))
-        if tries % 2:
-            row.reverse()
-    return InlineKeyboardMarkup(inline_keyboard=[row])
-
-
-@router.callback_query(F.data.startswith("ask:"))
-async def cb_ask_answer(callback: CallbackQuery, bot: Bot) -> None:
-    _, owner_s, answer, tries_s = callback.data.split(":")
-    owner_id, tries = int(owner_s), int(tries_s)
-    msg = callback.message
-    owner = db.get_user(owner_id)
-    if not msg or not owner or not owner["business_connection_id"]:
-        await callback.answer()
-        return
-    if callback.from_user.id == owner_id:
-        await callback.answer("🤫 Ответить может только собеседник", show_alert=True)
-        return
-    if callback.from_user.id != msg.chat.id:
-        await callback.answer()
-        return
-    bc_id = owner["business_connection_id"]
-    if answer == "y":
-        with suppress(Exception):
-            await bot.edit_message_text(
-                chat_id=msg.chat.id, message_id=msg.message_id, business_connection_id=bc_id,
-                text="💍💗 <b>ОТВЕТ: ДА!</b> 💗💍\n<i>Это самый лучший день 🥹</i>",
-            )
-        await callback.answer("🥰")
-        with suppress(Exception):
-            await bot.send_message(owner_id, f"💗 <b>{html.escape(callback.from_user.full_name)}</b> нажал(а) «Да»!")
-        return
-    await callback.answer(["Ой… кнопка убежала 🙈", "Не-а, попробуй ещё 😌", "Сердечко треснуло 💔", "Кнопка «Нет» сломалась 😎"][min(tries, 3)])
-    with suppress(Exception):
-        await bot.edit_message_reply_markup(
-            chat_id=msg.chat.id, message_id=msg.message_id, business_connection_id=bc_id,
-            reply_markup=_ask_keyboard(owner_id, min(tries + 1, 4)),
-        )
-
-
-async def run_series(bot: Bot, bc_id: str, chat_id: int, messages: list[str], delay: float = 0.8) -> None:
-    """Серия сообщений с защитой от FloodWait. Останавливается командой .stop."""
-    for text in messages:
-        try:
-            await bot.send_message(chat_id=chat_id, text=text, business_connection_id=bc_id)
-        except TelegramRetryAfter as exc:
-            await asyncio.sleep(exc.retry_after + 0.5)
-        except Exception:
-            break
-        await asyncio.sleep(delay)
-
-
-def _spam_series(key: str, arg: str) -> list[str]:
-    parts = arg.split()
-    nums = [p for p in parts if p.isdigit()]
-    count = int(nums[-1]) if nums else 10
-    words = [p for p in parts if not p.isdigit()]
-    count = max(1, min(20, count))
-    if key == "lovespam":
-        pool = ["❤️ люблю", "💗 очень люблю", "💞 сильно-сильно", "😘 ты мой человек", "🥰 люблю тебя", "💘 и ещё раз"]
-        return [pool[i % len(pool)] for i in range(count)]
-    if key == "wake":
-        name = html.escape(" ".join(words)[:40])
-        pool = ["⏰ Подъём!", "🔔 Просыпайся", "👀 Ты тут?", "📣 АУУУ", "☕️ Кофе остывает", "🐓 Ку-ка-ре-ку!"]
-        return [f"{pool[i % len(pool)]} {name}".strip() for i in range(count)]
-    if key == "nyspam":
-        name = html.escape(" ".join(words)[:40])
-        pool = ["🎄 С наступающим!", "❄️ Пусть будет много снега", "🍊 И мандаринов", "🥂 С Новым годом!",
-                "🎁 Пусть сбудутся подарки", "🎆 Салют в твою честь", "⭐️ Загадывай желание",
-                "🎅 Дед Мороз уже в пути", "✨ Всё получится", "💗 Тебя ждёт лучший год"]
-        return [f"{pool[i % len(pool)]} {name}".strip() for i in range(count)]
-    if key == "espam":
-        sym = html.escape(words[0][:8]) if words else "🔥"
-        return [sym * (1 + i % 5) for i in range(count)]
-    text = " ".join(words)[:14].strip()  # ladder: лесенка из букв
-    return [html.escape(text[:i]) for i in range(1, len(text) + 1) if text[i - 1] != " "]
-
-
-async def handle_lol_command(
-    bot: Bot, message: Message, owner_id: int, bc_id: str, chat_id: int, key: str, arg: str, peer: str
-) -> None:
-    safe = html.escape(arg.strip()[:200])
-    if key == "why":
-        picks = random.sample(_WHY_LINES, 5)
-        head = f"💗 <b>Почему ты мне нравишься{', ' + safe if safe else ''}</b>"
-        frames = [head]
-        for i, line in enumerate(picks, 1):
-            frames.append(frames[-1] + f"\n{i}. {line}")
-        frames.append(frames[-1] + "\n\n<i>…и это только начало 🤍</i>")
-        _register_fx_task(owner_id, chat_id, _play_frames(bot, bc_id, chat_id, frames, 1.2))
-    elif key == "compliment":
-        await _pk_say(bot, bc_id, chat_id, random.choice(_COMPLIMENTS))
-    elif key == "who":
-        question = safe or random.choice(_WHO_LINES)
-        result = random.choice(["👉 <b>Ты!</b>", "🙋 <b>Я!</b>", "👫 <b>Мы оба</b>"])
-        _register_fx_task(owner_id, chat_id, _play_frames(
-            bot, bc_id, chat_id,
-            [f"🤔 <b>Кто из нас {question}?</b>", f"🤔 <b>Кто из нас {question}?</b>\n🎯 …",
-             f"🤔 <b>Кто из нас {question}?</b>\n{result}"], 1.0))
-    elif key == "ask":
-        question = safe or "Будешь со мной встречаться?"
-        await bot.send_message(
-            chat_id=chat_id, business_connection_id=bc_id,
-            text=f"💌 <b>{question}</b> 🥺👉👈", reply_markup=_ask_keyboard(owner_id, 0),
-        )
-    elif key == "present":
-        note = arg.strip()[:300] or "Ты — лучший подарок в моём чате. С Новым годом! 🎄"
-        sent = await bot.send_message(
-            chat_id=chat_id, business_connection_id=bc_id,
-            text="🎁 <b>Тебе подарок!</b>\n<i>Нажми, чтобы открыть</i>", reply_markup=_gift_keyboard(owner_id),
-        )
-        db.conn.execute("INSERT OR REPLACE INTO gift_notes (chat_id, message_id, text) VALUES (?,?,?)",
-                        (chat_id, sent.message_id, note))
-        db.conn.commit()
-    elif key in ("lovespam", "wake", "espam", "ladder", "nyspam"):
-        series = _spam_series(key, arg)
-        if not series:
-            _pk_note(bot, bc_id, chat_id, "○ Формат: <code>.ladder ПРИВЕТ</code>")
-            return
-        if not _pk_cooldown(("series", owner_id, chat_id), 15.0):
-            _pk_note(bot, bc_id, chat_id, "○ Подожди немного перед повтором.", 3.0)
-            return
-        _register_fx_task(owner_id, chat_id, run_series(bot, bc_id, chat_id, series))
-    else:
-        frames, delay = _lol_frames(key, arg, peer)
-        _register_fx_task(owner_id, chat_id, _play_frames(bot, bc_id, chat_id, frames, delay))
-
-
-# ============================================================================
-# КОМАНДЫ ДЛЯ СЪЁМКИ TIKTOK (только админ)
-# ============================================================================
-
-TT_ADMIN_CMDS: dict[str, str] = {
-    ".ttmenu": "menu", ".tthook": "hook", ".ttstory": "story", ".ttlove": "love",
-    ".ttask": "ask", ".tttop": "top", ".ttmagic": "magic", ".ttvs": "vs",
-    ".ttsecret": "secret", ".ttend": "end",
-}
-
-TT_HELP = (
-    "🎬 <b>Команды для съёмки · только для тебя</b>\n"
-    "───────────────\n"
-    "<code>.tthook текст</code> — крючок в начале ролика\n"
-    "<code>.ttstory фраза | фраза | фраза</code> — история по сообщениям\n"
-    "<code>.ttlove имя</code> — киношное признание\n"
-    "<code>.ttask вопрос</code> — кнопки «Да / Нет», нажимает собеседник\n"
-    "<code>.tttop</code> — топ-3 фишки бота\n"
-    "<code>.ttmagic текст</code> — текст появляется «из магии»\n"
-    "<code>.ttvs Он | Она</code> — шуточная битва «кто сильнее любит»\n"
-    "<code>.ttsecret текст</code> — секрет под спойлером после отсчёта\n"
-    "<code>.ttend</code> — концовка с названием бота\n\n"
-    "<i>Перед сценой идёт пауза из TikTok-студии: успей включить запись экрана. "
-    "Команда исчезает сразу. Стоп — <code>.stop</code>.</i>\n\n"
-    "<b>Идеи роликов</b>\n"
-    "1. .tthook «Он спросил это через бота…» → .ttask\n"
-    "2. .ttstory из 4 фраз с интригой → .ttlove\n"
-    "3. .tttop → .ttend"
-)
-
-
-def _tt_scene(key: str, arg: str) -> list[tuple[str, float]]:
-    """Кадры одной сцены: (текст, пауза после кадра). Все кадры идут в одном сообщении."""
-    safe = html.escape(arg.strip()[:300])
-    if key == "hook":
-        text = safe or "Досмотри до конца…"
-        return [("👀", 0.8), ("⚠️ <b>СТОП</b>", 0.9), ("⚠️ <b>НЕ ЛИСТАЙ</b>", 1.0), (f"🔥 <b>{text}</b> 🔥", 1.0)]
-    if key == "love":
-        name = f", {safe}" if safe else ""
-        frames = [("🌑", 0.8), ("✨", 0.8), ("<i>Я долго молчал(а)…</i>", 1.8),
-                  ("<i>Но сегодня скажу…</i>", 1.8), ("💓", 0.7), ("💓 💓", 0.6), ("💓 💓 💓", 0.6)]
-        frames += [(_heart_art(c, _HEART_BIG), 0.6) for c in ("🤍", "🩷", "❤️", "💖")]
-        frames.append((_heart_art("💗", _HEART_BIG) + f"\n\n❤️ <b>Я тебя люблю{name}</b> ❤️", 1.0))
-        return frames
-    if key == "top":
-        head = "🏆 <b>ТОП-3 фишки в Telegram</b>"
-        lines = ["🥉 Скачивает видео по ссылке", "🥈 Анимации прямо в переписке",
-                 "🥇 Кнопка «Нет», которую не нажать 😏"]
-        frames = [(head, 1.4)]
-        for i in range(len(lines)):
-            shown = "\n".join(lines[: i + 1])
-            frames.append((f"{head}\n\n{shown}", 2.0))
-        return frames
-    if key == "magic":
-        text = arg.strip()[:80] or "Это магия"
-        frames = [(sym, 0.6) for sym in ("🪄", "🪄 ✨", "🪄 ✨✨✨")]
-        for part in (0.25, 0.5, 0.75, 1.0):
-            cut = max(1, int(len(text) * part))
-            frames.append((f"✨ <b>{html.escape(text[:cut])}</b> ✨", 0.65))
-        return frames
-    if key == "vs":
-        names = [html.escape(n.strip()[:20]) for n in arg.split("|") if n.strip()]
-        a, b = (names + ["Он", "Она"])[:2] if len(names) < 2 else names[:2]
-        frames = [(f"⚔️ <b>{a}  VS  {b}</b>\n<i>Кто сильнее любит?</i>", 1.8)]
-        for pa, pb in ((25, 20), (48, 55), (73, 68), (91, 94), (100, 100)):
-            frames.append((f"⚔️ <b>{a}  VS  {b}</b>\n\n{a}\n{_bar(pa, 12)} {pa}%\n{b}\n{_bar(pb, 12)} {pb}%", 0.9))
-        frames.append((f"🤝 <b>Ничья!</b>\n{a} 💞 {b}", 1.0))
-        return frames
-    if key == "secret":
-        text = safe or "Ты мне нравишься"
-        return [("🤫 <b>Сейчас будет секрет…</b>", 1.5), ("3️⃣", 1.0), ("2️⃣", 1.0), ("1️⃣", 1.0),
-                (f"🤫 Нажми:\n<tg-spoiler>{text}</tg-spoiler>", 1.0)]
-    # end
-    return [("🎬", 0.8), ("💗 <b>Хочешь так же?</b>", 1.6),
-            (f"💗 <b>Хочешь так же?</b>\n\n👉 <b>@{BOT_USERNAME}</b>\n<i>Найди в поиске Telegram</i>", 1.0)]
-
-
-async def run_tt_command(
-    bot: Bot, owner_id: int, bc_id: str, chat_id: int, key: str, arg: str, delay: int
-) -> None:
-    await asyncio.sleep(max(0, delay))
-    if key == "ask":
-        await bot.send_message(
-            chat_id=chat_id, business_connection_id=bc_id,
-            text=f"💌 <b>{html.escape(arg.strip()[:200]) or 'Будешь со мной встречаться?'}</b> 🥺👉👈",
-            reply_markup=_ask_keyboard(owner_id, 0),
-        )
-        return
-    if key == "story":
-        lines = [x.strip()[:300] for x in arg.split("|") if x.strip()][:10] or [
-            "Мне нужно кое-что тебе рассказать…", "Помнишь тот день?", "Так вот…", "Я до сих пор о нём думаю 🤍"]
-        for line in lines:
-            with suppress(Exception):
-                await bot.send_chat_action(chat_id=chat_id, action="typing", business_connection_id=bc_id)
-            await asyncio.sleep(min(3.5, 1.0 + len(line) * 0.04))
-            await bot.send_message(chat_id=chat_id, text=html.escape(line), business_connection_id=bc_id)
-        return
-    frames = _tt_scene(key, arg)
-    sent = await bot.send_message(chat_id=chat_id, text=frames[0][0], business_connection_id=bc_id)
-    for (_, pause), (text, _next) in zip(frames, frames[1:]):
-        await asyncio.sleep(pause)
-        if not await _safe_edit_business(bot, bc_id, chat_id, sent.message_id, text):
-            break
-
-
-# ============================================================================
 # ПРОДАЖИ: пробный период, предложения и напоминания о продлении
 # ============================================================================
 
 def is_plus_command(cmd: str) -> bool:
-    return (
-        cmd in PACK_ALIASES or cmd in FUN_PLUS_CMDS or cmd in LOL_PLUS_CMDS or cmd in _CORE_PLUS_CMDS
-    )
+    return cmd in PACK_ALIASES or cmd in _CORE_PLUS_CMDS
 
 
 _CORE_PLUS_CMDS = frozenset((
-    ".anim", ".аним", ".fake", ".фейк", ".editlog", ".редакт", ".secret", ".секрет", ".afk", ".афк",
-    ".react", ".реакция", ".save", ".сейв", ".dox", ".докс", ".snos", ".снос",
-    ".antimute", ".антимут", ".clear", ".очистить",
+    ".editlog", ".редакт", ".secret", ".секрет", ".afk", ".афк",
+    ".react", ".реакция", ".save", ".сейв", ".antimute", ".антимут", ".clear", ".очистить",
 ))
 
 
@@ -7877,8 +6391,8 @@ async def send_upsell(bot: Bot, user_id: int, kind: str, what: str) -> None:
             user_id,
             f"✦ <b>{html.escape(what)}</b> — это Daruv Plus.\n"
             f"───────────────\n"
-            f"Внутри: удалёнки, чаты, кнопки «Да / Нет» (<code>.ask</code>), спам-серии, "
-            f"анимации и загрузки без лимита.",
+            f"Внутри: удалёнки, история чатов, автоответы, отложенные сообщения "
+            f"и загрузки без дневного лимита.",
             reply_markup=_buy_keyboard(),
         )
 
@@ -8349,19 +6863,11 @@ async def on_business_message(message: Message, bot: Bot) -> None:
         fname = getattr(message.chat, "full_name", None) or getattr(message.chat, "first_name", None) or ""
         return format_peer_label(uname, fname, chat_id)
 
-    # ---------- Съёмка TikTok: только админ, для остальных команд не существует ----------
-    tt_key = TT_ADMIN_CMDS.get(cmd)
-    if tt_key:
-        if owner_id != ADMIN_ID:
-            return
+    # Бесплатные эффекты проверяются до платного каталога и upsell.
+    effect_name = FREE_EFFECT_ALIASES.get(cmd)
+    if effect_name:
         await clean_cmd_msg()
-        if tt_key == "menu":
-            await _pk_dm(bot, owner_id, TT_HELP)
-        else:
-            _register_fx_task(
-                owner_id, chat_id,
-                run_tt_command(bot, owner_id, bc_id, chat_id, tt_key, arg, get_tiktok_delay()),
-            )
+        await handle_free_effect(bot, message, owner_id, bc_id, chat_id, effect_name, arg, peer_display_name())
         return
 
     # Нет Plus, а команда платная -> один раз в сутки предлагаем в личке бота
@@ -8377,27 +6883,7 @@ async def on_business_message(message: Message, bot: Bot) -> None:
         )
         return
 
-    # ---------- Романтика, приколы, анимации, спам ----------
-    lol_key = LOL_FREE_CMDS.get(cmd) or LOL_PLUS_CMDS.get(cmd)
-    if lol_key:
-        await clean_cmd_msg()
-        if cmd in LOL_PLUS_CMDS and not db.has_plus(owner_id):
-            asyncio.create_task(
-                send_temp_business_notice(
-                    bot, bc_id, chat_id,
-                    f"✦ Команда <code>{html.escape(cmd)}</code> доступна только с <b>Daruv Plus</b>.", delay=4.0,
-                )
-            )
-            return
-        try:
-            await handle_lol_command(bot, message, owner_id, bc_id, chat_id, lol_key, arg, peer_display_name())
-        except Exception as exc:
-            logger.warning("Ошибка команды %s: %s", cmd, exc)
-        return
-
-    # ---------- Plus Pack: .later .remind .auto .greet .night .tpl .bday .tr .tts .stt .calc .qr
-    #            .watch .nick .export .stats .font .quote .timer ----------
-    # ---------- 20 бесплатных команд (.time .year .rand .pick .roll .pass ...) ----------
+    # Бесплатные инструменты и статические игровые ответы.
     free_name = FREE_ALIASES.get(cmd)
     if free_name:
         await clean_cmd_msg()
@@ -8501,125 +6987,15 @@ async def on_business_message(message: Message, bot: Bot) -> None:
         )
         return
 
-    # ---------- .spam <кол-во> <сообщение> ----------
-    if cmd in (".spam", ".спам"):
-        await clean_cmd_msg()
-        spam_parts = arg.split(maxsplit=1)
-        if len(spam_parts) < 2 or not spam_parts[0].isdigit():
-            asyncio.create_task(
-                send_temp_business_notice(
-                    bot,
-                    bc_id,
-                    chat_id,
-                    "○ Формат: <code>.spam 10 Привет</code> (от 1 до 100)",
-                    delay=4.0,
-                )
-            )
-            return
-
-        count = max(1, min(MAX_SPAM_COUNT, int(spam_parts[0])))
-        spam_text = spam_parts[1]
-
-        # Останавливаем предыдущую задачу в этом чате, если была
-        key = (owner_id, chat_id)
-        old_task = ACTIVE_SPAM_TASKS.get(key)
-        if old_task and not old_task.done():
-            old_task.cancel()
-
-        ACTIVE_SPAM_TASKS[key] = asyncio.create_task(
-            run_spam_task(bot, bc_id, owner_id, chat_id, count, spam_text)
-        )
-        return
-
     # ---------- .stop / .стоп ----------
     if cmd in (".stop", ".стоп"):
         await clean_cmd_msg()
-        task = ACTIVE_SPAM_TASKS.pop((owner_id, chat_id), None)
+        task = ACTIVE_FX_TASKS.pop((owner_id, chat_id), None)
         if task and not task.done():
             task.cancel()
-        fx_task = ACTIVE_FX_TASKS.pop((owner_id, chat_id), None)
-        if fx_task and not fx_task.done():
-            fx_task.cancel()
         asyncio.create_task(
-            send_temp_business_notice(bot, bc_id, chat_id, "○ <b>Остановлено.</b>", delay=2.5)
+            send_temp_business_notice(bot, bc_id, chat_id, "○ <b>Эффект остановлен.</b>", delay=2.5)
         )
-        return
-
-    # ---------- .type / .печать (ОБЫЧНАЯ) ----------
-    if cmd in (".type", ".печать"):
-        await clean_cmd_msg()
-        if not arg:
-            asyncio.create_task(
-                send_temp_business_notice(
-                    bot, bc_id, chat_id, "○ Формат: <code>.type Привет!</code>", delay=3.5
-                )
-            )
-            return
-        _register_fx_task(owner_id, chat_id, run_type_effect(bot, bc_id, chat_id, arg))
-        return
-
-    # ---------- .boom / .бомба (ОБЫЧНАЯ) ----------
-    if cmd in (".boom", ".бомба"):
-        await clean_cmd_msg()
-        boom_parts = arg.split(maxsplit=1)
-        if len(boom_parts) < 2 or not boom_parts[0].isdigit():
-            asyncio.create_task(
-                send_temp_business_notice(
-                    bot, bc_id, chat_id, "○ Формат: <code>.boom 5 Секретный текст</code>", delay=4.0
-                )
-            )
-            return
-        sec = int(boom_parts[0])
-        asyncio.create_task(run_boom_effect(bot, bc_id, chat_id, sec, boom_parts[1]))
-        return
-
-    # ---------- Весёлые анимации: 5 обычных + 5 Plus ----------
-    fun_key = FUN_FREE_CMDS.get(cmd) or FUN_PLUS_CMDS.get(cmd)
-    if fun_key:
-        await clean_cmd_msg()
-        if cmd in FUN_PLUS_CMDS and not db.has_plus(owner_id):
-            asyncio.create_task(
-                send_temp_business_notice(
-                    bot, bc_id, chat_id,
-                    f"✦ Команда <code>{html.escape(cmd)}</code> доступна только с <b>Daruv Plus</b>.",
-                    delay=4.0,
-                )
-            )
-            return
-        _register_fx_task(
-            owner_id, chat_id,
-            run_fun_effect(bot, bc_id, chat_id, fun_key, arg, peer_display_name()),
-        )
-        return
-
-    # ---------- .anim / .аним (PLUS) ----------
-    if cmd in (".anim", ".аним"):
-        await clean_cmd_msg()
-        if not db.has_plus(owner_id):
-            asyncio.create_task(
-                send_temp_business_notice(
-                    bot, bc_id, chat_id, "✦ Команда <code>.anim</code> доступна только с <b>Daruv Plus</b>.", delay=4.0
-                )
-            )
-            return
-        anim_parts = arg.split(maxsplit=1)
-        mode = anim_parts[0] if anim_parts else "heart"
-        extra = anim_parts[1] if len(anim_parts) > 1 else ""
-        _register_fx_task(owner_id, chat_id, run_anim_effect(bot, bc_id, chat_id, mode, extra))
-        return
-
-    # ---------- .fake / .фейк (PLUS) ----------
-    if cmd in (".fake", ".фейк"):
-        await clean_cmd_msg()
-        if not db.has_plus(owner_id):
-            asyncio.create_task(
-                send_temp_business_notice(
-                    bot, bc_id, chat_id, "✦ Команда <code>.fake</code> доступна только с <b>Daruv Plus</b>.", delay=4.0
-                )
-            )
-            return
-        mode = arg.split()[0] if arg else "typing"
-        _register_fx_task(owner_id, chat_id, run_fake_action(bot, bc_id, chat_id, mode))
         return
 
     # ---------- .editlog / .редакт (PLUS) ----------
@@ -8755,36 +7131,6 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                 "✓ <b>Сохранено в ЛС бота.</b>" if ok else "✕ <b>Не удалось сохранить сообщение.</b>",
                 delay=2.5,
             )
-        )
-        return
-
-    # ---------- .dox / .докс (PLUS · ВИЗУАЛЬНЫЙ ПРАНК) ----------
-    if cmd in (".dox", ".докс"):
-        await clean_cmd_msg()
-        if not db.has_plus(owner_id):
-            asyncio.create_task(
-                send_temp_business_notice(
-                    bot, bc_id, chat_id, "✦ Команда <code>.dox</code> доступна только с <b>Daruv Plus</b>.", delay=4.0
-                )
-            )
-            return
-        target = arg or peer_display_name()
-        _register_fx_task(owner_id, chat_id, run_dox_prank(bot, bc_id, chat_id, target))
-        return
-
-    # ---------- .snos / .снос (PLUS · ВИЗУАЛЬНЫЙ ПРАНК) ----------
-    if cmd in (".snos", ".снос"):
-        await clean_cmd_msg()
-        if not db.has_plus(owner_id):
-            asyncio.create_task(
-                send_temp_business_notice(
-                    bot, bc_id, chat_id, "✦ Команда <code>.snos</code> доступна только с <b>Daruv Plus</b>.", delay=4.0
-                )
-            )
-            return
-        reason = arg or "Нарушение правил платформы Telegram"
-        _register_fx_task(
-            owner_id, chat_id, run_snos_prank(bot, bc_id, chat_id, peer_display_name(), reason)
         )
         return
 
@@ -9211,7 +7557,8 @@ async def main() -> None:
 
     # Явно подписываемся на все нужные типы апдейтов, включая Business / Chat Automation
     allowed = dp.resolve_used_update_types()
-    await bot.delete_webhook(drop_pending_updates=True)
+    # Keep queued updates, including successful Stars payments, across redeploys.
+    await bot.delete_webhook(drop_pending_updates=False)
     try:
         await dp.start_polling(bot, allowed_updates=allowed)
     finally:

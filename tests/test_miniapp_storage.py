@@ -1,0 +1,133 @@
+"""Exercise the real HTTP backend against an isolated, synthetic Daruv DB."""
+
+import ast
+import hashlib
+import hmac
+import importlib.util
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+import zipfile
+
+import daruv_storage as storage
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def initialize_bot_schema(paths):
+    # Execute only the production Database class: no Telegram bot, token,
+    # dependency installation, polling or external requests are started.
+    tree = ast.parse((ROOT / "bot.py").read_text())
+    node = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Database")
+    module = ast.Module(body=[ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0), node], type_ignores=[])
+    namespace = {
+        "STORAGE": paths,
+        "ALLOW_NEW_DATABASE": True,
+        "connect_database": storage.connect_database,
+        "mark_database_ready": storage.mark_database_ready,
+    }
+    storage.prepare_storage(paths, allow_create=True)
+    exec(compile(ast.fix_missing_locations(module), str(ROOT / "bot.py"), "exec"), namespace)
+    db = namespace["Database"]()
+    db.conn.execute(
+        "INSERT INTO users (user_id, username, full_name, plus_until, balance) VALUES (?, ?, ?, ?, ?)",
+        (123, "example", "Example User", -1, 150),
+    )
+    db.set_screen_photo("menu", "telegram_photo_fixture")
+    db.conn.commit()
+    db.conn.close()
+
+
+class MiniAppStorageIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.paths = storage.resolve_storage_paths(project_dir=ROOT, environ={"DATA_DIR": self.temporary.name})
+        initialize_bot_schema(self.paths)
+        self.environment = mock.patch.dict(os.environ, {
+            "DATA_DIR": self.temporary.name,
+            "BOT_TOKEN": "123456789:LOCAL_TEST_TOKEN_NEVER_USED_WITH_TELEGRAM",
+            "PORT": "0",
+        }, clear=True)
+        self.environment.start()
+        spec = importlib.util.spec_from_file_location("daruv_miniapp_test_instance", ROOT / "daruv_miniapp_server.py")
+        self.app = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.app)
+        self.server = self.app.ReusableThreadingHTTPServer(("127.0.0.1", 0), self.app.DaruvMiniAppHandler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=3)
+        self.environment.stop()
+        self.temporary.cleanup()
+
+    def auth(self, uid):
+        values = {"auth_date": str(int(time.time())), "user": json.dumps({"id": uid, "first_name": "Test"})}
+        check = "\n".join(f"{k}={v}" for k, v in sorted(values.items()))
+        secret = hmac.new(b"WebAppData", self.app.BOT_TOKEN.encode(), hashlib.sha256).digest()
+        values["hash"] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+        return urlencode(values)
+
+    def request(self, path, *, uid=None, body=None):
+        headers = {"X-Init": self.auth(uid)} if uid is not None else {}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        request = Request(self.base + path, data=json.dumps(body).encode() if body is not None else None, headers=headers)
+        try:
+            response = urlopen(request, timeout=10)
+        except HTTPError as exc:
+            response = exc
+        with response:
+            data = response.read()
+            return response.status, json.loads(data) if "application/json" in response.headers.get("Content-Type", "") else data
+
+    def test_existing_users_subscriptions_and_photo_survive_startup(self):
+        self.assertEqual(Path(self.app.DB_PATH), self.paths.db_path)
+        status, user = self.request("/api/me", uid=123)
+        self.assertEqual(status, 200)
+        self.assertEqual(user["balance"], 150)
+        self.assertEqual(user["plus"]["state"], "forever")
+        self.assertNotIn("ny", user)
+        with self.app.db_connect() as conn:
+            self.assertEqual(conn.execute("SELECT value FROM settings WHERE key='photo_menu'").fetchone()[0], "telegram_photo_fixture")
+        conn.close()
+
+    def test_admin_backup_is_authorized_and_contains_database_and_music(self):
+        self.assertEqual(self.request("/api/admin/storage")[0], 401)
+        self.assertEqual(self.request("/api/admin/storage", uid=123)[0], 403)
+        self.assertEqual(self.request("/api/admin/backup/create", uid=123, body={})[0], 403)
+        self.app.music_save(b"ID3 synthetic audio fixture", "test.mp3")
+        music_path = self.app.music_info()["path"]
+        code, result = self.request("/api/admin/backup/create", uid=self.app.ADMIN_ID, body={})
+        self.assertEqual(code, 200)
+        self.assertTrue(result["name"].endswith(".zip"))
+        code, downloaded = self.request("/api/admin/backup?" + urlencode({"name": result["name"]}), uid=self.app.ADMIN_ID)
+        self.assertEqual(code, 200)
+        self.assertEqual(downloaded, (self.paths.backup_dir / result["name"]).read_bytes())
+        with zipfile.ZipFile(self.paths.backup_dir / result["name"]) as archive:
+            self.assertIn("database.sqlite3", archive.namelist())
+            self.assertEqual(archive.read("daruv_music/" + music_path.name), b"ID3 synthetic audio fixture")
+        code, status = self.request("/api/admin/storage", uid=self.app.ADMIN_ID)
+        self.assertEqual((code, status["integrity"], status["users"], status["active_subscriptions"]), (200, "ok", 1, 1))
+        self.assertEqual(status["custom_photos"], 1)
+        self.assertFalse(status["needs_backup"])
+        self.assertEqual(self.request("/api/admin/backup?name=../daruv.db", uid=self.app.ADMIN_ID)[0], 400)
+
+    def test_seasonal_admin_route_is_removed(self):
+        self.assertEqual(self.request("/api/admin/theme", uid=self.app.ADMIN_ID, body={"ny": True})[0], 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
