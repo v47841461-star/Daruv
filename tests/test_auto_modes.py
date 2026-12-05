@@ -46,6 +46,22 @@ class AutoModesTest(unittest.TestCase):
         a.save_auto_settings(self.db,1,dict(section="home",delayed=False,text="Later"))
         self.assertEqual(a.auto_due(self.db,1300),[])
 
+    def test_minimal_home_switches_to_five_minute_text_and_blank_disables(self):
+        a.save_auto_settings(self.db,1,dict(section="home",manual=True,inactive=True,delayed=True,text="Old",delay_minutes=10))
+        a.save_auto_settings(self.db,1,dict(section="home",manual=False,inactive=False,delayed=True,text="Привет",delay_minutes=5))
+        cfg=a.auto_mode(self.db,1)
+        self.assertEqual(cfg["text"],"Привет")
+        self.assertFalse(cfg["inactive"])
+        self.assertTrue(cfg["delayed"])
+        self.assertEqual(cfg["delay_minutes"],5)
+        self.assertIsNone(self.db.execute("SELECT reason FROM afk_status WHERE owner_id=1").fetchone())
+        a.auto_queue(self.db,1,2,"bc",1000)
+        self.assertEqual(a.auto_due(self.db,1299),[])
+        self.assertEqual(a.auto_due(self.db,1300),[(1,2,"bc",1300)])
+        a.save_auto_settings(self.db,1,dict(section="home",manual=False,inactive=False,delayed=False,text="",delay_minutes=5))
+        self.assertFalse(a.auto_mode(self.db,1)["delayed"])
+        self.assertEqual(a.auto_due(self.db,1300),[])
+
     def test_configurable_delay_is_persisted_and_used(self):
         a.save_auto_settings(self.db,1,dict(section="home",delayed=True,text="Later",delay_minutes=10))
         self.assertEqual(a.auto_mode(self.db,1)["delay_minutes"],10)

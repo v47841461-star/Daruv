@@ -5404,11 +5404,19 @@ async def ai_peer_control(bot: Bot, message: Message, owner_id: int, bc_id: str,
     return False
 
 
+def _ai_auto_chat(owner_id: int, chat_id: int) -> bool:
+    if chat_id <= 0 or not daruv_ai.configured():
+        return False
+    cfg = daruv_ai.settings(db.conn, owner_id)
+    return (cfg["allowed"] and cfg["chat_id"] == chat_id and
+            daruv_ai.consent(db.conn, owner_id, chat_id) == "accepted")
+
+
 async def pack_on_peer_message(
     bot: Bot, message: Message, owner_id: int, bc_id: str, chat_id: int, ctype: str, content: str
 ) -> None:
     sender = message.from_user
-    if getattr(message, "sender_business_bot", None) or getattr(sender, "is_bot", False):
+    if not sender or getattr(message, "sender_business_bot", None) or getattr(sender, "is_bot", False):
         return
     _pk_count(owner_id, chat_id, mine=0)
     if ctype == "text" and await ai_peer_control(bot, message, owner_id, bc_id, chat_id, content):
@@ -5420,7 +5428,33 @@ async def pack_on_peer_message(
             with suppress(Exception):
                 await _pk_say(bot, bc_id, chat_id, html.escape(afk_row["reason"] or daruv_ai.DEFAULT_AUTO_TEXT))
         return
-    # User-configured absence and unanswered-message modes have priority.
+    # A configured AI chat is separate from the standard text auto-reply.
+    # AI still requires the owner's opt-in and explicit peer consent.
+    if sender and sender.id == chat_id and _ai_auto_chat(owner_id, chat_id):
+        low = (content or "").lower() if ctype == "text" else ""
+        if not low or len(content) > daruv_ai.MAX_INPUT or getattr(message, "has_protected_content", False):
+            return
+        cfg = daruv_ai.settings(db.conn, owner_id)
+        if not cfg["allowed"] or cfg["chat_id"] != chat_id or sender.id != chat_id or chat_id <= 0:
+            return
+        if daruv_ai.consent(db.conn, owner_id, chat_id) != "accepted":
+            return
+        if not daruv_ai.configured() or not _pk_cooldown(("ai_auto", owner_id, chat_id), 60.0):
+            return
+        try:
+            daruv_ai.reserve(db.conn, owner_id)
+            answer = await asyncio.to_thread(daruv_ai.complete,content,"auto",cfg["style"],cfg["instructions"])
+            if (not db.has_plus(owner_id) or daruv_ai.settings(db.conn,owner_id) != cfg or
+                    daruv_ai.consent(db.conn,owner_id,chat_id) != "accepted" or
+                    db.get_mute(owner_id,chat_id) or db.get_afk(owner_id)):
+                return
+            await _pk_say(bot,bc_id,chat_id,html.escape("✦ Daruv AI · автоответ\n"+answer+"\nОтключить: AI стоп"),reply_to=message.message_id)
+        except daruv_ai.AIError:
+            pass
+        except Exception:
+            logger.info("Daruv AI auto-reply skipped")
+        return
+    # Standard replies remain local and do not send text to an AI service.
     mode = daruv_ai.auto_mode(db.conn, owner_id)
     if chat_id > 0 and sender.id == chat_id:
         if daruv_ai.auto_is_inactive(db.conn, owner_id, mode):
@@ -5459,27 +5493,7 @@ async def pack_on_peer_message(
                 with suppress(Exception):
                     await _pk_say(bot,bc_id,chat_id,html.escape(night["text"]))
             return
-    if not low or len(content) > daruv_ai.MAX_INPUT or getattr(message, "has_protected_content", False):
-        return
-    cfg = daruv_ai.settings(db.conn, owner_id)
-    if not cfg["allowed"] or cfg["chat_id"] != chat_id or sender.id != chat_id or chat_id <= 0:
-        return
-    if daruv_ai.consent(db.conn, owner_id, chat_id) != "accepted":
-        return
-    if not daruv_ai.configured() or not _pk_cooldown(("ai_auto", owner_id, chat_id), 60.0):
-        return
-    try:
-        daruv_ai.reserve(db.conn, owner_id)
-        answer = await asyncio.to_thread(daruv_ai.complete,content,"auto",cfg["style"],cfg["instructions"])
-        if (not db.has_plus(owner_id) or daruv_ai.settings(db.conn,owner_id) != cfg or
-                daruv_ai.consent(db.conn,owner_id,chat_id) != "accepted" or
-                db.get_mute(owner_id,chat_id) or db.get_afk(owner_id)):
-            return
-        await _pk_say(bot,bc_id,chat_id,html.escape("✦ Daruv AI · автоответ\n"+answer+"\nОтключить: AI стоп"),reply_to=message.message_id)
-    except daruv_ai.AIError:
-        pass
-    except Exception:
-        logger.info("Daruv AI auto-reply skipped")
+
 
 
 # ---------- планировщик (.later / .remind / .bday) ----------
@@ -5506,6 +5520,11 @@ async def pack_scheduler_loop(bot: Bot) -> None:
                 valid = (mode["delayed"] and db.has_plus(uid) and owner and
                          owner["business_connection_id"] == bc_id and not db.get_mute(uid,chat_id)
                          and not db.get_afk(uid))
+                if _ai_auto_chat(uid, chat_id):
+                    # A queued generic reply from before enabling AI must not also be sent.
+                    with db.conn:
+                        db.conn.execute("DELETE FROM daruv_auto_pending WHERE owner_id=? AND chat_id=? AND due_ts=? AND sent=0", (uid,chat_id,due_ts))
+                    continue
                 if not daruv_ai.auto_claim(db.conn, uid, chat_id, due_ts):
                     continue
                 if valid:

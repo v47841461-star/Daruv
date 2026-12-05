@@ -176,6 +176,29 @@ assert($('msgs').innerHTML.includes('&lt;saved&gt;'));
 assert($('msgs').innerHTML.includes('изм.'));
 """)
 
+    def test_minimal_home_auto_form_and_payload(self):
+        run_js(r"""
+const off=homeAutoMarkup({afk:false,mode:{delayed:false,inactive:false,text:'default'}});
+assert(off.includes('placeholder="Напиши автоответ…">'));
+assert(!off.includes('type="checkbox"'));
+assert(!off.includes('<select'));
+assert.strictEqual((off.match(/<button/g)||[]).length,1);
+assert(homeAutoMarkup({afk:false,mode:{delayed:true,text:'<текст>'}}).includes('&lt;текст&gt;'));
+assert.deepStrictEqual(JSON.parse(JSON.stringify(homeAutoPayload('  Привет  '))),
+ {section:'home',manual:false,inactive:false,delayed:true,text:'Привет',delay_minutes:5});
+assert.strictEqual(homeAutoPayload(' ').delayed,false);
+""")
+
+    def test_command_previews_are_local_and_only_rendered_when_open(self):
+        run_js(r"""
+$('q').value='.calc'; FILT='plus'; OPEN=null; renderCmds();
+assert(!$('list').innerHTML.includes('class="cmd-preview"'));
+OPEN=C.find(x=>x[1].split(' ')[0]==='.calc')[1]; renderCmds();
+assert.strictEqual(($('list').innerHTML.match(/class="cmd-preview"/g)||[]).length,1);
+assert($('list').innerHTML.includes('>6</span>'));
+for(const c of C){const p=commandPreview(c);assert(p.includes('demo-request'));assert(p.includes('demo-result'));assert(!p.includes('<video'));assert(!p.includes('<script'));}
+""")
+
     def test_invoice_calls_keep_signed_auth_plan_and_link_contract(self):
         run_js(r"""
 INIT = 'signed-telegram-init-data';
