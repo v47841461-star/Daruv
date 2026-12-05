@@ -223,6 +223,7 @@ button{appearance:none;-webkit-appearance:none}button:disabled{opacity:.55;curso
 @media(max-width:360px){.shell{padding-left:12px;padding-right:12px}.ch{gap:9px;padding-left:12px;padding-right:12px}.command-open{gap:9px}.cn{font-size:14px}.ic{width:38px;height:38px}.cs{font-size:12px}.tag{padding-left:6px;padding-right:6px}.storage-metrics span{font-size:10px}.sbt{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}html.lite *{animation:none!important;transition:none!important}html.paused *{animation-play-state:paused!important}@media(prefers-contrast:more){:root{--t2:#d4dfe8;--t3:#afc0cd}.glass{border-color:rgba(225,243,255,.32)}}
 
+.glass{background:linear-gradient(145deg,rgba(185,211,228,.17),rgba(40,57,69,.19) 48%,rgba(13,20,27,.38));backdrop-filter:blur(24px) saturate(160%);-webkit-backdrop-filter:blur(24px) saturate(160%);border:1px solid rgba(220,239,250,.22);box-shadow:inset 0 1px 1px rgba(255,255,255,.32),inset 0 -1px 2px rgba(255,255,255,.08),0 8px 26px rgba(0,0,0,.22)}.auto-toggle input{appearance:none;-webkit-appearance:none;width:50px;height:30px;border-radius:20px;background:#46525d;position:relative;transition:background .25s}.auto-toggle input:after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:white;box-shadow:0 2px 6px #0005;transition:transform .25s}.auto-toggle input:checked{background:var(--pink)}.auto-toggle input:checked:after{transform:translateX(20px)}.auto-toggle{justify-content:space-between;flex-direction:row-reverse}.auto-panel textarea,.auto-panel select{background:rgba(10,18,26,.36)}.btn:active{transform:scale(.97)}.btn{transition:transform .2s}.home-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.home-head h4{margin:0;font-size:21px}
 </style></head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i></div>
@@ -230,7 +231,7 @@ button{appearance:none;-webkit-appearance:none}button:disabled{opacity:.55;curso
 <button class="mus glass hidden" id="mus" aria-label="Включить музыку" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
 <main class="shell" id="shell">
   <section id="p-cmd" aria-labelledby="cmd-title">
-    <div class="brand"><img class="lg" alt="Персонаж Daruv" width="48" height="48"><h1 id="cmd-title">Команды</h1></div><p class="sub">Нажми карточку — примеры. Кнопка справа копирует команду.</p>
+    <div class="brand"><img class="lg" alt="Персонаж Daruv" width="48" height="48"><h1 id="cmd-title">Daruv</h1></div><p class="sub">Твой личный помощник</p><section class="auto-panel glass" id="home-auto"><h4>Автоответчик</h4><p class="mut">Загрузка настроек…</p></section><div class="gt">Команды</div>
     <div class="search"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><label class="sr-only" for="q">Поиск команды</label><input id="q" type="search" placeholder="Поиск команды" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="search-clear hidden" id="clear-search" aria-label="Очистить поиск"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
     <div class="seg glass" id="seg" role="group" aria-label="Доступность команд"><button data-f="base" class="on" aria-pressed="true">Бесплатные</button><button data-f="plus" aria-pressed="false">Plus команды ✦</button></div>
     <div id="list"></div>
@@ -239,7 +240,7 @@ button{appearance:none;-webkit-appearance:none}button:disabled{opacity:.55;curso
   <section id="p-me" class="hidden" aria-label="Профиль"><div id="me"></div></section>
 </main>
 <nav class="tabs glass" id="tabs" aria-label="Основные разделы"><div class="ind" id="ind" aria-hidden="true"></div>
-  <button data-t="cmd" class="on" aria-current="page"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"/></svg>Команды</button>
+  <button data-t="cmd" class="on" aria-current="page"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"/></svg>Главная</button>
   <button data-t="chats"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>Чаты</button>
   <button data-t="me"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Профиль</button>
 </nav>
@@ -540,7 +541,9 @@ document.querySelectorAll('img.lg').forEach(function(i){i.src=LOGO});
 document.querySelectorAll('[data-icon]').forEach(function(i){i.innerHTML=icon(i.dataset.icon,18)});
 try{if((navigator.deviceMemory&&navigator.deviceMemory<=2)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=2))document.documentElement.classList.add('lite')}catch(e){}
 try{tg.ready();tg.expand();tg.setHeaderColor('#0a0e12');tg.setBackgroundColor('#0a0e12');tg.disableVerticalSwipes&&tg.disableVerticalSwipes();tg.BackButton.onClick(function(){if($('ov').firstChild)closeSheet();else closeChat()})}catch(e){}
-renderCmds();loadMe();
+renderCmds();loadMe();loadHomeAuto();
+function loadHomeAuto(){var el=$('home-auto');api('/api/auto').then(function(d){el.innerHTML='<div class="home-head"><h4>Автоответчик</h4><span class="pill">'+(d.afk?'Включён':'Выключен')+'</span></div>'+autoCheck('home-afk',d.afk,'Режим отсутствия (AFK)')+'<label for="home-text">Текст ответа</label>'+autoArea('home-text',d.afk_text,500,'Сейчас занят, отвечу позже')+'<button class="btn sm w" id="home-save">Сохранить</button><button class="btn ghost sm w" data-auto-open="1">Стиль AI и другие настройки</button>'; $('home-save').onclick=function(){var b=this;b.disabled=true;post('/api/auto',{section:'afk',enabled:$('home-afk').checked,text:$('home-text').value}).then(function(){toast('Сохранено');loadHomeAuto()}).catch(function(){toast('Не удалось сохранить');b.disabled=false})}}).catch(function(){el.innerHTML='<h4>Автоответчик</h4><p class="mut">Настройки доступны в Telegram с активным Plus.</p><button class="btn ghost w" data-auto-open="1">Открыть настройки</button>'})}
+
 
 
 </script></body></html>
