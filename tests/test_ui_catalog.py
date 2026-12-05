@@ -122,7 +122,7 @@ class MiniAppCatalogTests(unittest.TestCase):
         self.assertTrue(all(len(entry) <= 5 or not entry[5] for entry in effects.values()))
         self.assertTrue({".fake typing", ".fake voice", ".fake video"}.issubset(effects[".fake"][4]))
         self.assertIn(".stop", {entry[1].split()[0] for entry in self.catalog})
-        self.assertIn(".tt", {entry[1].split()[0] for entry in self.catalog})
+        self.assertIn(".dl", {entry[1].split()[0] for entry in self.catalog})
 
     def test_compact_filters_keep_availability_during_search_and_examples_intact(self):
         run_js(r"""
@@ -138,11 +138,14 @@ assert($('list').innerHTML.includes('data-c=".afk"'));
 $('q').value = '.pick'; FILT = 'base'; renderCmds();
 assert($('list').innerHTML.includes('data-c=".pick пицца | суши | шаурма"'));
 $('q').value = ''; FILT = 'base'; renderCmds();
-assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 35);
+assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 30);
 FILT = 'plus'; renderCmds();
-assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 27);
+assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 37);
 assert($('list').innerHTML.includes(G.auto));
 assert($('list').innerHTML.includes(G.privacy));
+assert($('list').innerHTML.includes('data-c=".ai"'));
+assert($('list').innerHTML.includes('data-c=".fix"'));
+assert($('list').innerHTML.includes('data-c=".naruto"'));
 """)
 
     def test_profile_and_chats_accept_server_response_fields(self):
