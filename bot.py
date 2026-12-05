@@ -6188,152 +6188,14 @@ async def handle_pack_command(
         return
 
 
-# Медиа, которые уже начали сохраняться / сохранены.
-# Общий ключ нужен, чтобы ранний захват и сохранение из reply не дублировали файл.
-VAULTY_MEDIA_SAVED: dict[tuple, float] = {}
-
-
-def _get_business_media(message: Optional[Message]) -> tuple[str, Optional[str]]:
-    """Возвращает тип и file_id медиа из сообщения Business API."""
-    if message is None:
-        return "other", None
-    ctype, _content, file_id = extract_message_payload(message)
-    return ctype, file_id
-
-
-async def _capture_business_media_early(
-    bot: Bot,
-    source: Message,
-    owner_id: int,
-    peer_label: str,
-    *,
-    from_reply: bool = False,
-    business_connection_id: Optional[str] = None,
-) -> None:
-    """Скачивает и заново загружает медиа сразу при получении или из reply.
-
-    Это повторяет важную часть подхода Vaulty: не полагаться на флаг таймера,
-    а забирать файл, пока Telegram ещё отдаёт его в Business update.
-    """
-    ctype, file_id = _get_business_media(source)
-    supported = {
-        "photo", "video", "video_note", "voice", "audio",
-        "document", "sticker", "animation",
-    }
-    if ctype not in supported or not file_id:
-        return
-
-    key = (
-        business_connection_id or source.business_connection_id,
-        source.chat.id,
-        source.message_id,
-    )
-    now = time.time()
-    for old_key in [k for k, ts in VAULTY_MEDIA_SAVED.items() if now - ts > 3600]:
-        VAULTY_MEDIA_SAVED.pop(old_key, None)
-    if key in VAULTY_MEDIA_SAVED:
-        return
-    # Ставим блокировку до первого await, чтобы параллельный reply не создал дубль.
-    VAULTY_MEDIA_SAVED[key] = now
-
-    from io import BytesIO
-    from aiogram.types import BufferedInputFile
-
-    labels = {
-        "photo": "фото", "video": "видео", "video_note": "кружок",
-        "voice": "голосовое", "audio": "аудио", "document": "документ",
-        "sticker": "стикер", "animation": "GIF",
-    }
-    extensions = {
-        "photo": "jpg", "video": "mp4", "video_note": "mp4",
-        "voice": "ogg", "audio": "mp3", "document": "bin",
-        "sticker": "webp", "animation": "mp4",
-    }
-    stamp = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
-    title = "Медиа сохранено по ответу" if from_reply else "Входящее медиа сохранено сразу"
-    caption = (
-        f"◈ <b>{title}</b>\n"
-        f"───────────────\n"
-        f"○ Чат: <b>{html.escape(peer_label)}</b>\n"
-        f"○ Тип: <b>{labels.get(ctype, ctype)}</b> · <code>{stamp}</code>"
-    )
-    if source.caption:
-        caption += f"\n\n{html.escape(source.caption[:650])}"
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[[styled_btn("✕ Скрыть", style="danger", callback_data="delete_this")]]
-    )
-
-    original_name = None
-    if source.document and source.document.file_name:
-        original_name = source.document.file_name
-    elif source.audio and source.audio.file_name:
-        original_name = source.audio.file_name
-    filename = original_name or f"daruv_{ctype}.{extensions.get(ctype, 'bin')}"
-
-    async def send_media(payload: Any) -> None:
-        if ctype == "photo":
-            await bot.send_photo(owner_id, payload, caption=caption, reply_markup=kb)
-        elif ctype == "video":
-            await bot.send_video(owner_id, payload, caption=caption, reply_markup=kb)
-        elif ctype == "voice":
-            await bot.send_voice(owner_id, payload, caption=caption, reply_markup=kb)
-        elif ctype == "audio":
-            await bot.send_audio(owner_id, payload, caption=caption, reply_markup=kb)
-        elif ctype == "animation":
-            await bot.send_animation(owner_id, payload, caption=caption, reply_markup=kb)
-        elif ctype == "document":
-            await bot.send_document(owner_id, payload, caption=caption, reply_markup=kb)
-        elif ctype == "video_note":
-            await bot.send_message(owner_id, caption, reply_markup=kb)
-            await bot.send_video_note(owner_id, payload)
-        elif ctype == "sticker":
-            await bot.send_message(owner_id, caption, reply_markup=kb)
-            await bot.send_sticker(owner_id, payload)
-
-    try:
-        # Сначала пробуем именно схему Vaulty: скачать в память и загрузить копию.
-        buffer = BytesIO()
-        await bot.download(file_id, destination=buffer)
-        data = buffer.getvalue()
-        if not data:
-            raise RuntimeError("Telegram вернул пустой файл при скачивании")
-
-        try:
-            await send_media(BufferedInputFile(data, filename=filename))
-        except Exception as upload_error:
-            # Фолбэк: повторная отправка по file_id, если Telegram отклонил повторную загрузку.
-            logger.warning(
-                "Повторная загрузка медиа не прошла, пробую file_id (тип=%s, msg=%s): %s",
-                ctype, source.message_id, upload_error,
-            )
-            await send_media(file_id)
-    except Exception:
-        # Последний фолбэк — отправка file_id без скачивания.
-        try:
-            await send_media(file_id)
-        except Exception:
-            VAULTY_MEDIA_SAVED.pop(key, None)
-            logger.exception(
-                "Не удалось сохранить входящее медиа (chat_id=%s, message_id=%s, type=%s)",
-                source.chat.id, source.message_id, ctype,
-            )
-
-
-async def auto_save_replied_media(
-    bot: Bot, message: Message, owner_id: int, peer_label: str
-) -> None:
-    """Резервный захват медиа из reply владельца, если оно не было сохранено раньше."""
-    rep = message.reply_to_message
-    if rep is None:
-        return
-    await _capture_business_media_early(
-        bot,
-        rep,
-        owner_id,
-        peer_label,
-        from_reply=True,
-        business_connection_id=message.business_connection_id,
-    )
+def media_save_allowed(message: Message, owner_id: int) -> bool:
+    """Согласие относится только к вложению с этой подписью."""
+    if message.has_protected_content or getattr(message, "forward_origin", None):
+        return False
+    sender = message.from_user
+    if not sender or sender.is_bot:
+        return False
+    return sender.id == owner_id or (message.caption or "").strip().casefold() == "разрешаю сохранить в daruv"
 
 
 # ============================================================================
@@ -7146,6 +7008,8 @@ async def on_business_message(message: Message, bot: Bot) -> None:
 
         # 2. Кэшируем сообщение собеседника для трекера «Удалёнки» и .editlog
         ctype, content, file_id = extract_message_payload(message)
+        if file_id and not media_save_allowed(message, owner_id):
+            file_id = None
         db.cache_message(
             bc_id=bc_id,
             chat_id=chat_id,
@@ -7165,23 +7029,6 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                 owner_id, chat_id,
                 getattr(message.chat, "username", None) or "",
                     getattr(message.chat, "full_name", None) or getattr(message.chat, "first_name", None) or "",
-            )
-
-        # 2a. Plus: ранний захват входящего медиа по схеме Vaulty.
-        # Bot API не даёт надёжно распознать таймерный файл, поэтому сохраняем
-        # медиа сразу при получении, пока его file_id ещё доступен.
-        if db.has_plus(owner_id) and file_id and ctype != "text":
-            _uname = getattr(message.chat, "username", None) or ""
-            _fname = (
-                getattr(message.chat, "full_name", None)
-                or getattr(message.chat, "first_name", None)
-                or ""
-            )
-            asyncio.create_task(
-                _capture_business_media_early(
-                    bot, message, owner_id,
-                    format_peer_label(_uname, _fname, chat_id),
-                )
             )
 
         # 2b. Plus Pack: статистика и единый автоответчик
@@ -7207,22 +7054,6 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     # ------------------------------------------------------------------
     raw_text = normalize_dot_command((message.text or "").strip())
 
-    # Резервный захват медиа из ответа владельца. Если ранний захват уже
-    # сработал, общий ключ не даст отправить копию второй раз.
-    if message.reply_to_message and db.has_plus(owner_id):
-        _uname = getattr(message.chat, "username", None) or ""
-        _fname = (
-            getattr(message.chat, "full_name", None)
-            or getattr(message.chat, "first_name", None)
-            or ""
-        )
-        asyncio.create_task(
-            auto_save_replied_media(
-                bot, message, owner_id, format_peer_label(_uname, _fname, chat_id)
-            )
-        )
-
-    # Если это НЕ команда через точку — обрабатываем автоотключение AFK, Secret и кэш Антимута
     if not raw_text.startswith("."):
         with suppress(Exception):
             _lt, _lc, _lf = extract_message_payload(message)
@@ -7544,6 +7375,12 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                     bot, bc_id, chat_id, "○ Ответь командой <code>.save</code> на нужное сообщение.", delay=3.5
                 )
             )
+            return
+        target = message.reply_to_message
+        if not target.text and not media_save_allowed(target, owner_id):
+            await _pk_dm(bot, owner_id, "Для сохранения попроси отправителя прислать файл с подписью «Разрешаю сохранить в Daruv».")
+            return
+        if target.has_protected_content:
             return
         ok = await send_saved_copy_to_owner(bot, owner_id, message.reply_to_message, peer_display_name())
         asyncio.create_task(
