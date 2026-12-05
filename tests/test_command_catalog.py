@@ -33,6 +33,10 @@ REMOVED_ALIASES = set("""
 .споки .сюрприз .торнадо .утро .шар .эмоспам .ёлка
 .anim .аним .timer .таймер .type .печать .boom .бомба .spam .спам
 .tt .тт .тикток .ig .инста .yt .ютуб .pin .пин .ping .пинг .watch .следить .nick .ник
+.auto .автоответ .greet .приветствие .night .ночь .ai .ии .fix .исправь .rewrite .перепиши
+.anime .аниме .naruto .наруто .rough .грубо .bold .дерзко .cute .мило .police .полиция
+.uncle .дядька .grandma .бабушка .teen .молодёжный .font .шрифт
+.year .год .rom .рим .bin .бин .morse .морзе .pct .процент .split .дели .age .возраст
 """.split())
 
 FREE_EFFECTS = {
@@ -94,15 +98,12 @@ class CommandCatalogTests(unittest.TestCase):
     def test_useful_utilities_and_downloader_remain_available(self):
         ns = load_definitions()
         self.assertEqual(set(ns["FREE_ALIASES"].values()), {
-            "compliment", "time", "year", "rand", "pick", "roll", "pass", "rate",
-            "match", "tod", "wish", "kao", "clap", "mock", "spoiler", "morse",
-            "bin", "rom", "split", "pct", "age",
+            "compliment", "time", "rand", "pick", "roll", "pass", "rate",
+            "match", "tod", "wish", "kao", "clap", "mock", "spoiler",
         })
         self.assertEqual(set(ns["PACK_ALIASES"].values()), {
-            "later", "remind", "auto", "greet", "night", "tpl", "bday", "tr", "tts",
-            "stt", "calc", "qr", "export", "stats", "font", "quote",
-            "photo", "geo", "ai", "fix", "rewrite", "ai_anime", "ai_naruto", "ai_rough",
-            "ai_bold", "ai_cute", "ai_police", "ai_uncle", "ai_grandma", "ai_teen",
+            "later", "remind", "tpl", "bday", "tr", "tts",
+            "stt", "calc", "qr", "export", "stats", "quote", "photo", "geo",
         })
         for alias in ns["PACK_ALIASES"]:
             self.assertTrue(ns["is_plus_command"](alias), alias)

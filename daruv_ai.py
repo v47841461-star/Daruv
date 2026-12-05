@@ -64,6 +64,23 @@ def init_schema(conn):
             state TEXT NOT NULL CHECK(state IN ('pending','accepted','denied')),
             PRIMARY KEY(owner_id, chat_id)
         );
+        CREATE TABLE IF NOT EXISTS daruv_auto_mode (
+            owner_id INTEGER PRIMARY KEY,
+            inactive INTEGER NOT NULL DEFAULT 0,
+            delayed INTEGER NOT NULL DEFAULT 0,
+            text TEXT NOT NULL DEFAULT 'Сейчас занят, отвечу позже.',
+            since_ts INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS daruv_auto_activity (
+            owner_id INTEGER PRIMARY KEY, last_ts INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS daruv_auto_pending (
+            owner_id INTEGER NOT NULL, chat_id INTEGER NOT NULL,
+            bc_id TEXT NOT NULL, due_ts INTEGER NOT NULL,
+            sent INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY(owner_id, chat_id)
+        );
+        CREATE INDEX IF NOT EXISTS daruv_auto_due ON daruv_auto_pending(sent,due_ts);
         CREATE TABLE IF NOT EXISTS daruv_ai_usage (
             day TEXT NOT NULL, owner_id INTEGER NOT NULL,
             count INTEGER NOT NULL, last_ts INTEGER NOT NULL,
@@ -102,6 +119,59 @@ def clean_style(value):
     return value
 
 
+AUTO_DELAY = 300
+AUTO_IDLE = 600
+AUTO_EXPIRY = 3600
+DEFAULT_AUTO_TEXT = "Сейчас занят, отвечу позже."
+
+
+def auto_mode(conn, uid):
+    row = conn.execute("SELECT inactive,delayed,text,since_ts FROM daruv_auto_mode WHERE owner_id=?", (uid,)).fetchone()
+    if row:
+        return dict(inactive=bool(row[0]), delayed=bool(row[1]), text=row[2], since_ts=row[3])
+    return dict(inactive=False, delayed=False, text=DEFAULT_AUTO_TEXT, since_ts=0)
+
+
+def auto_owner_activity(conn, uid, chat_id, now=None):
+    now = int(time.time()) if now is None else int(now)
+    with conn:
+        conn.execute("INSERT INTO daruv_auto_activity VALUES (?,?) ON CONFLICT(owner_id) DO UPDATE SET last_ts=MAX(last_ts,excluded.last_ts)", (uid,now))
+        conn.execute("DELETE FROM daruv_auto_pending WHERE owner_id=? AND chat_id=?", (uid,chat_id))
+
+
+def auto_is_inactive(conn, uid, cfg, now=None):
+    if not cfg["inactive"]:
+        return False
+    now = int(time.time()) if now is None else int(now)
+    row = conn.execute("SELECT last_ts FROM daruv_auto_activity WHERE owner_id=?", (uid,)).fetchone()
+    return now - max(cfg["since_ts"], row[0] if row else 0) >= AUTO_IDLE
+
+
+def auto_queue(conn, uid, chat_id, bc_id, now=None, immediate=False):
+    """One pending or delivered reply per unanswered conversation. New messages do not reset its timer."""
+    now = int(time.time()) if now is None else int(now)
+    with conn:
+        conn.execute("DELETE FROM daruv_auto_pending WHERE owner_id=? AND chat_id=? AND due_ts<?", (uid,chat_id,now-86400))
+        conn.execute("INSERT OR IGNORE INTO daruv_auto_pending(owner_id,chat_id,bc_id,due_ts,sent) VALUES (?,?,?,?,0)",
+                     (uid,chat_id,bc_id,now if immediate else now+AUTO_DELAY))
+        if immediate:
+            return conn.execute("UPDATE daruv_auto_pending SET sent=1,due_ts=? WHERE owner_id=? AND chat_id=? AND sent=0", (now,uid,chat_id)).rowcount == 1
+    return False
+
+
+def auto_due(conn, now=None):
+    now = int(time.time()) if now is None else int(now)
+    with conn:
+        conn.execute("DELETE FROM daruv_auto_pending WHERE sent=0 AND due_ts<?", (now-AUTO_EXPIRY,))
+    return conn.execute("SELECT owner_id,chat_id,bc_id,due_ts FROM daruv_auto_pending WHERE sent=0 AND due_ts<=? ORDER BY due_ts LIMIT 50", (now,)).fetchall()
+
+
+def auto_claim(conn, uid, chat_id, due_ts):
+    with conn:
+        return conn.execute("UPDATE daruv_auto_pending SET sent=1 WHERE owner_id=? AND chat_id=? AND due_ts=? AND sent=0",
+                            (uid,chat_id,due_ts)).rowcount == 1
+
+
 def get_auto_settings(conn, uid):
     cfg = settings(conn, uid)
     afk = conn.execute("SELECT reason FROM afk_status WHERE owner_id=?", (uid,)).fetchone()
@@ -114,6 +184,7 @@ def get_auto_settings(conn, uid):
     total = conn.execute("SELECT COALESCE(SUM(count),0) FROM daruv_ai_usage WHERE day=?", (day,)).fetchone()[0]
     return {
         "afk": bool(afk), "afk_text": afk[0] if afk else "",
+        "mode": auto_mode(conn, uid),
         "greet": greet[0] if greet else "",
         "night": bool(night), "start": night[0] if night else 23,
         "end": night[1] if night else 8, "tz": night[2] if night else 3,
@@ -128,7 +199,24 @@ def get_auto_settings(conn, uid):
 def save_auto_settings(conn, uid, body):
     """Independent form sections update only their own rows; validate before transaction."""
     section = body.get("section")
-    if section == "afk":
+    if section == "home":
+        manual = body.get("manual") is True
+        inactive = body.get("inactive") is True
+        delayed = body.get("delayed") is True
+        text = clean_text(body.get("text", ""), 500) or DEFAULT_AUTO_TEXT
+        previous = auto_mode(conn, uid)
+        now = int(time.time())
+        since = previous["since_ts"] if previous["inactive"] == inactive and previous["since_ts"] else now
+        with conn:
+            conn.execute("INSERT INTO daruv_auto_mode VALUES (?,?,?,?,?) ON CONFLICT(owner_id) DO UPDATE SET inactive=excluded.inactive,delayed=excluded.delayed,text=excluded.text,since_ts=excluded.since_ts",
+                         (uid,int(inactive),int(delayed),text,since))
+            if manual:
+                conn.execute("INSERT INTO afk_status(owner_id,reason,since_ts) VALUES(?,?,?) ON CONFLICT(owner_id) DO UPDATE SET reason=excluded.reason", (uid,text,now))
+            else:
+                conn.execute("DELETE FROM afk_status WHERE owner_id=?", (uid,))
+            if previous["inactive"] != inactive or previous["delayed"] != delayed or manual:
+                conn.execute("DELETE FROM daruv_auto_pending WHERE owner_id=?", (uid,))
+    elif section == "afk":
         enabled = body.get("enabled") is True
         text = clean_text(body.get("text", ""), 500) or "Занят, отвечу позже"
         with conn:

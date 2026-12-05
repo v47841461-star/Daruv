@@ -138,14 +138,14 @@ assert($('list').innerHTML.includes('data-c=".afk"'));
 $('q').value = '.pick'; FILT = 'base'; renderCmds();
 assert($('list').innerHTML.includes('data-c=".pick пицца | суши | шаурма"'));
 $('q').value = ''; FILT = 'base'; renderCmds();
-assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 30);
+assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 23);
 FILT = 'plus'; renderCmds();
-assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 37);
+assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 21);
 assert($('list').innerHTML.includes(G.auto));
 assert($('list').innerHTML.includes(G.privacy));
-assert($('list').innerHTML.includes('data-c=".ai"'));
-assert($('list').innerHTML.includes('data-c=".fix"'));
-assert($('list').innerHTML.includes('data-c=".naruto"'));
+assert(!$('list').innerHTML.includes('data-c=".ai"'));
+assert(!$('list').innerHTML.includes('data-c=".fix"'));
+assert(!$('list').innerHTML.includes('data-c=".naruto"'));
 """)
 
     def test_profile_and_chats_accept_server_response_fields(self):

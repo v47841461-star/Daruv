@@ -2164,9 +2164,7 @@ def build_commands_base() -> tuple[str, InlineKeyboardMarkup]:
         "<i>.dox и .snos — пранки: без поиска данных и отправки жалоб.</i></blockquote>\n"
         "<b>Чат и инструменты</b>\n"
         "<blockquote expandable><code>.mute 10m</code> · <code>.unmute</code>\n"
-        "<code>.time город</code> · <code>.year</code> · <code>.age дд.мм.гггг</code>\n"
-        "<code>.pct 15 2000</code> · <code>.split 3500 4</code>\n"
-        "<code>.pass</code> · <code>.rom 2026</code> · <code>.bin</code> · <code>.morse</code></blockquote>\n"
+        "<code>.time город</code> · <code>.pass</code></blockquote>\n"
         "<b>Игры и оформление</b>\n"
         "<blockquote expandable><code>.compliment</code> · <code>.match имя | имя</code>\n"
         "<code>.tod</code> · <code>.wish</code> · <code>.roll 2d6</code>\n"
@@ -2191,17 +2189,13 @@ def build_commands_plus(has_plus: bool) -> tuple[str, InlineKeyboardMarkup]:
         "<code>.clear 10</code> · <code>.export</code> · <code>.stats</code></blockquote>\n"
         "<b>Автоответы и планирование</b>\n"
         "<blockquote expandable><code>.later 10m текст</code> · <code>.remind 30m текст</code>\n"
-        "<code>.auto слово | ответ</code> · <code>.greet текст</code>\n"
-        "<code>.night 23-8 текст</code> · <code>.tpl</code> · <code>.bday 25.12</code></blockquote>\n"
-        "<b>Daruv AI · Plus</b>\n"
-        "<blockquote expandable><code>.ai вопрос</code> · <code>.fix текст</code> · <code>.rewrite текст</code>\n"
-        "<code>.anime</code> · <code>.naruto</code> · <code>.rough</code> · <code>.bold</code>\n"
-        "<code>.cute</code> · <code>.police</code> · <code>.uncle</code> · <code>.grandma</code> · <code>.teen</code>\n"
-        "Настройки и тест — Профиль → Автоответчик в Mini App. <code>.ai on</code> / <code>.ai off</code> — автоответы в выбранном чате с согласия собеседника.</blockquote>\n"
+        "<code>.tpl</code> · <code>.bday 25.12</code></blockquote>\n"
+        "<b>Автоответчик и Daruv AI</b>\n"
+        "<blockquote>Настройки — на главном экране Mini App. AI отвечает только в выбранном чате после согласия собеседника.</blockquote>\n"
         "<b>Текст и медиа</b>\n"
         "<blockquote expandable><code>.tr en</code> · <code>.tts текст</code> · <code>.stt</code>\n"
         "<code>.calc 2+2</code> · <code>.qr текст</code>\n"
-        "<code>.font</code> · <code>.quote</code></blockquote>\n"
+        "<code>.quote</code></blockquote>\n"
         "<b>Фото и геопозиция</b>\n"
         "<blockquote><code>.photo</code> — ссылка для отправки селфи с согласия получателя\n"
         "<code>.geo</code> — запрос геопозиции с согласия получателя</blockquote>"
@@ -4556,9 +4550,6 @@ FREE_EFFECT_ALIASES: dict[str, str] = {
 PACK_ALIASES: dict[str, str] = {
     ".later": "later", ".позже": "later",
     ".remind": "remind", ".напомни": "remind",
-    ".auto": "auto", ".автоответ": "auto",
-    ".greet": "greet", ".приветствие": "greet",
-    ".night": "night", ".ночь": "night",
     ".tpl": "tpl", ".шаблон": "tpl",
     ".bday": "bday", ".др": "bday",
     ".tr": "tr", ".перевод": "tr",
@@ -4566,21 +4557,8 @@ PACK_ALIASES: dict[str, str] = {
     ".stt": "stt", ".расшифровка": "stt",
     ".calc": "calc", ".счёт": "calc", ".счет": "calc",
     ".qr": "qr", ".кьюар": "qr",
-    ".ai": "ai", ".ии": "ai",
-    ".fix": "fix", ".исправь": "fix",
-    ".rewrite": "rewrite", ".перепиши": "rewrite",
-    ".anime": "ai_anime", ".аниме": "ai_anime",
-    ".naruto": "ai_naruto", ".наруто": "ai_naruto",
-    ".rough": "ai_rough", ".грубо": "ai_rough",
-    ".bold": "ai_bold", ".дерзко": "ai_bold",
-    ".cute": "ai_cute", ".мило": "ai_cute",
-    ".police": "ai_police", ".полиция": "ai_police",
-    ".uncle": "ai_uncle", ".дядька": "ai_uncle",
-    ".grandma": "ai_grandma", ".бабушка": "ai_grandma",
-    ".teen": "ai_teen", ".молодёжный": "ai_teen",
     ".export": "export", ".экспорт": "export",
     ".stats": "stats", ".стат": "stats",
-    ".font": "font", ".шрифт": "font",
     ".quote": "quote", ".цитата": "quote",
     ".photo": "photo", ".фото": "photo",
     ".geo": "geo", ".гео": "geo",
@@ -4603,7 +4581,6 @@ KNOWN_OWNER_CMDS: tuple[str, ...] = tuple(sorted(
 FREE_ALIASES: dict[str, str] = {
     ".compliment": "compliment", ".комплимент": "compliment",
     ".time": "time", ".время": "time",
-    ".year": "year", ".год": "year",
     ".rand": "rand", ".число": "rand",
     ".pick": "pick", ".выбор": "pick",
     ".roll": "roll", ".кубы": "roll",
@@ -4616,12 +4593,6 @@ FREE_ALIASES: dict[str, str] = {
     ".clap": "clap", ".клап": "clap",
     ".mock": "mock", ".сарказм": "mock",
     ".spoiler": "spoiler", ".спойлер": "spoiler",
-    ".morse": "morse", ".морзе": "morse",
-    ".bin": "bin", ".бин": "bin",
-    ".rom": "rom", ".рим": "rom",
-    ".split": "split", ".дели": "split",
-    ".pct": "pct", ".процент": "pct",
-    ".age": "age", ".возраст": "age",
 }
 
 _COMPLIMENTS = [
@@ -5446,13 +5417,20 @@ async def pack_on_peer_message(
     afk_row = db.get_afk(owner_id)
     if afk_row:
         if _pk_cooldown(("afk", owner_id, chat_id), 60.0):
-            elapsed = _format_elapsed_ru(int(time.time()) - int(afk_row["since_ts"]))
-            reason = html.escape(afk_row["reason"] or "Не указана")
             with suppress(Exception):
-                await _pk_say(bot, bc_id, chat_id,
-                    f"○ <b>Сейчас нет на месте (AFK)</b>\n◇ Причина: <b>{reason}</b>\n"
-                    f"○ Отсутствую: <code>{elapsed}</code>")
+                await _pk_say(bot, bc_id, chat_id, html.escape(afk_row["reason"] or daruv_ai.DEFAULT_AUTO_TEXT))
         return
+    # User-configured absence and unanswered-message modes have priority.
+    mode = daruv_ai.auto_mode(db.conn, owner_id)
+    if chat_id > 0 and sender.id == chat_id:
+        if daruv_ai.auto_is_inactive(db.conn, owner_id, mode):
+            if daruv_ai.auto_queue(db.conn, owner_id, chat_id, bc_id, immediate=True):
+                with suppress(Exception):
+                    await _pk_say(bot, bc_id, chat_id, html.escape(mode["text"]))
+            return
+        if mode["delayed"]:
+            daruv_ai.auto_queue(db.conn, owner_id, chat_id, bc_id)
+            return
     # Keyword, first greeting, night schedule, AI: at most one answer.
     low = (content or "").lower() if ctype == "text" else ""
     if low:
@@ -5522,6 +5500,17 @@ async def pack_scheduler_loop(bot: Bot) -> None:
                 last_billing = time.time()
                 await billing_reminders(bot)
             now = int(time.time())
+            for uid, chat_id, bc_id, due_ts in daruv_ai.auto_due(db.conn, now):
+                mode = daruv_ai.auto_mode(db.conn, uid)
+                owner = db.get_user(uid)
+                valid = (mode["delayed"] and db.has_plus(uid) and owner and
+                         owner["business_connection_id"] == bc_id and not db.get_mute(uid,chat_id)
+                         and not db.get_afk(uid))
+                if not daruv_ai.auto_claim(db.conn, uid, chat_id, due_ts):
+                    continue
+                if valid:
+                    with suppress(Exception):
+                        await _pk_say(bot,bc_id,chat_id,html.escape(mode["text"]))
             rows = db.conn.execute(
                 "SELECT * FROM pk_scheduled WHERE run_at <= ? ORDER BY run_at LIMIT 50", (now,)
             ).fetchall()
@@ -7052,6 +7041,9 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     # ------------------------------------------------------------------
     # Б) СООБЩЕНИЕ ОТ ВЛАДЕЛЬЦА АККАУНТА
     # ------------------------------------------------------------------
+    if db.has_plus(owner_id) and not getattr(message, "sender_business_bot", None):
+        with suppress(Exception):
+            daruv_ai.auto_owner_activity(db.conn, owner_id, chat_id)
     raw_text = normalize_dot_command((message.text or "").strip())
 
     if not raw_text.startswith("."):
