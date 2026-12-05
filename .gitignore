@@ -1,4 +1,9 @@
 # Runtime SQLite databases
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
 daruv.db
 daruv.db-wal
 daruv.db-shm
@@ -10,8 +15,19 @@ daruv_bot.db-shm
 daruv_backups/
 backups/
 daruv_music/
+data/
+media/
+uploads/
+*.zip
+*.tmp
+
+# Local secrets
+.env
+.env.*
+!.env.example
 
 # Python runtime files
 __pycache__/
 *.py[cod]
 *.log
+
