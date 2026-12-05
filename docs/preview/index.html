@@ -161,6 +161,79 @@ button{appearance:none;-webkit-appearance:none}button:disabled{opacity:.55;curso
 @media(max-width:360px){.shell{padding-left:12px;padding-right:12px}.ch{gap:9px;padding-left:12px;padding-right:12px}.command-open{gap:9px}.cn{font-size:14px}.ic{width:38px;height:38px}.cs{font-size:12px}.tag{padding-left:6px;padding-right:6px}.storage-metrics span{font-size:10px}.sbt{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}html.lite *{animation:none!important;transition:none!important}html.paused *{animation-play-state:paused!important}@media(prefers-contrast:more){:root{--t2:#d4dfe8;--t3:#afc0cd}.glass{border-color:rgba(225,243,255,.32)}}
 
+
+/* Daruv home: avatar palette, translucent functional layer, optical edge highlights. */
+:root{color-scheme:dark;--pink:#ff2478;--pink2:#ff6fa8;--t2:#c1cbd2;--t3:#9ba8b2}
+html,body{background:#111418}
+.aurora{background:radial-gradient(ellipse at 75% 4%,#35424a 0,transparent 52%),radial-gradient(ellipse at 0% 40%,#29343b 0,transparent 60%),linear-gradient(145deg,#161c21,#0b0e12 83%)}
+.aurora i:nth-child(1){top:-200px;left:auto;right:-225px;background:radial-gradient(circle,rgba(255,36,120,.18),transparent 66%)}
+.aurora i:nth-child(2){right:auto;left:-315px;bottom:-180px;background:radial-gradient(circle,rgba(140,167,182,.18),transparent 67%)}
+.shell{padding-top:calc(20px + var(--st))}
+.glass{background:linear-gradient(155deg,rgba(86,102,113,.38),rgba(35,45,54,.56) 46%,rgba(17,23,29,.72));border:1px solid rgba(202,218,230,.16);box-shadow:inset 0 1px 0 rgba(248,251,255,.17),inset 0 -1px 0 rgba(228,240,250,.035),0 8px 24px rgba(0,0,0,.2)}
+.tabs.glass,.seg.glass,.mus.glass,.btn.ghost,.search input,.home-toggle,.home-choice,.home-field{background:linear-gradient(152deg,rgba(216,230,240,.21),rgba(109,131,144,.12) 48%,rgba(31,40,47,.52));border:1px solid rgba(224,237,246,.23);box-shadow:inset 0 1px 1px rgba(255,255,255,.38),inset 0 -1px 1px rgba(240,249,255,.09),0 8px 24px rgba(0,0,0,.25)}
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+.tabs.glass,.seg.glass,.mus.glass,.btn.ghost,.search input,.home-toggle,.home-choice,.home-field{-webkit-backdrop-filter:blur(25px) saturate(155%);backdrop-filter:blur(25px) saturate(155%)}
+}
+.tabs.glass{height:70px;bottom:calc(12px + var(--sb));background:linear-gradient(135deg,rgba(163,186,202,.29),rgba(42,53,64,.55) 60%,rgba(30,39,46,.71));border-radius:36px}
+.tabs .ind{background:linear-gradient(155deg,rgba(255,190,217,.32),rgba(255,36,120,.32) 50%,rgba(142,23,74,.25));box-shadow:inset 0 1.5px 1px rgba(255,227,240,.56),inset 0 -1px 0 rgba(255,125,179,.33),0 3px 14px rgba(255,36,120,.17);border:1px solid rgba(255,159,199,.36)}
+.tabs button{font-weight:550;transition:color .2s,transform .28s}
+.tabs button:active,.home-choice:active,.home-toggle:active,.btn:active{transform:scale(.97)}
+.tabs button.on{color:#fff2f8}
+.ic,.av{border-radius:50%}
+.home-header{display:flex;align-items:center;justify-content:space-between;margin:0 0 18px;gap:12px;padding-right:44px}
+.home-header img{width:63px;height:63px;object-fit:contain;filter:drop-shadow(0 6px 12px rgba(0,0,0,.4))}
+.home-header .home-kicker{font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:#b1bec8;font-weight:650;margin-bottom:3px}
+.home-header h1{font-size:34px;letter-spacing:-.05em;line-height:1.04;font-weight:720}
+.home-header p{margin:5px 0 0;font-size:13px;color:var(--t2)}
+.home-main{border-radius:30px;padding:17px;margin-bottom:12px;position:relative;overflow:hidden}
+.home-main::before{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;background:radial-gradient(ellipse at 15% 0%,rgba(255,190,214,.10),transparent 62%)}
+.home-top{position:relative;display:flex;align-items:center;gap:11px;margin-bottom:15px}
+.home-orb{width:42px;height:42px;flex:none;display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle at 30% 20%,rgba(255,180,210,.48),rgba(232,27,105,.24) 52%,rgba(50,27,42,.35));border:1px solid rgba(255,153,196,.43);box-shadow:inset 0 1px 0 rgba(255,229,240,.5),0 4px 16px rgba(255,36,120,.12);color:#ffd4e6}
+.home-heading{flex:1;min-width:0}
+.home-heading h2{margin:0;font-size:19px;letter-spacing:-.035em;font-weight:680}
+.home-heading p{margin:3px 0 0;color:var(--t2);font-size:12px;line-height:1.45}
+.home-status{font-size:11px;flex:none;color:#b9c5cd}
+.home-status.active{color:#ffb5d3}
+.home-field-label{font-size:12px;font-weight:600;display:block;margin:14px 0 8px;color:#d4dde3}
+.home-field{position:relative;display:block;width:100%;border-radius:20px;padding:12px 14px;min-height:77px;resize:vertical;font:inherit;font-size:16px;line-height:1.4;color:#fff;outline:none}
+.home-field:focus{border-color:rgba(255,137,187,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.26),0 0 0 3px rgba(255,36,120,.12)}
+.home-row{position:relative;display:flex;align-items:center;gap:12px;padding:11px 0;min-height:52px}
+.home-row+.home-row{border-top:1px solid rgba(207,223,236,.10)}
+.home-row>span:first-child{flex:1;min-width:0}
+.home-row strong{display:block;font-weight:600;font-size:15px;line-height:1.25}
+.home-row small{display:block;color:var(--t2);font-size:12px;line-height:1.45;margin-top:3px}
+.home-switch{position:relative;flex:none;display:inline-flex;align-items:center;width:53px;height:32px}
+.home-switch input{position:absolute;opacity:0;width:100%;height:100%;inset:0;margin:0;cursor:pointer;z-index:2}
+.home-toggle{position:relative;display:block;width:53px;height:32px;border-radius:22px;transition:background .3s,border .3s}
+.home-toggle::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:linear-gradient(145deg,#fff,#cad5dc);box-shadow:0 2px 6px rgba(0,0,0,.4),inset 0 1px 0 white;transition:transform .32s cubic-bezier(.2,.8,.2,1)}
+.home-switch input:checked+.home-toggle{background:linear-gradient(145deg,#ff6fa8,#e8155f 65%,#a9164d);border-color:#ff8fbd}
+.home-switch input:checked+.home-toggle::after{transform:translateX(21px)}
+.home-switch input:focus-visible+.home-toggle{outline:2px solid #ffc1dc;outline-offset:3px}
+.home-switch input:disabled+.home-toggle{opacity:.5}
+.home-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+.home-actions .btn{width:100%;min-height:44px;height:auto;padding:11px 9px;border-radius:24px;font-size:13px}
+.home-note{font-size:12px;color:var(--t2);line-height:1.45;margin:10px 0 0}
+.home-menu{display:grid;gap:9px;margin:12px 0 21px}
+.home-choice{display:flex;align-items:center;gap:11px;width:100%;border-radius:26px;padding:13px 15px;text-align:left;color:#fff;transition:transform .25s,border-color .2s;min-height:65px}
+.home-choice .home-orb{width:37px;height:37px;color:#e5eaf0;background:linear-gradient(155deg,rgba(221,233,241,.18),rgba(89,108,124,.12));border-color:rgba(219,232,241,.19);box-shadow:inset 0 1px 0 rgba(255,255,255,.23)}
+.home-choice>span:nth-child(2){flex:1;min-width:0}
+.home-choice strong{display:block;font-size:15px;font-weight:650}
+.home-choice small{display:block;color:#bbc8d0;font-size:12px;margin-top:4px;line-height:1.4}
+.home-chevron{color:#b4c0c9;font-size:24px;line-height:1;font-weight:300}
+.home-label{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#a8b5bf;margin:22px 4px 8px;font-weight:650}
+.home-command-details{margin:0 0 12px}
+.home-command-details summary{list-style:none;cursor:pointer}
+.home-command-details summary::-webkit-details-marker{display:none}
+.home-command-details[open] .home-chevron{transform:rotate(90deg)}
+.home-catalog{margin-top:12px}
+.home-styles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:8px 0 12px}
+.home-style-option{display:flex;gap:7px;align-items:center;min-height:43px;padding:9px 10px;border:1px solid rgba(222,235,246,.15);border-radius:18px;background:rgba(168,185,197,.07);font-size:13px;line-height:1.35;cursor:pointer;color:#e2e8ed}
+.home-style-option:has(input:checked){background:rgba(255,36,120,.14);border-color:rgba(255,111,168,.64);color:#fff}
+.home-style-option input{accent-color:#ff2478;flex:none;margin:0}
+.sheet{background:linear-gradient(160deg,rgba(52,65,75,.98),rgba(17,22,28,.98) 50%)!important;border:1px solid rgba(218,232,241,.2)}
+@media(max-width:350px){.home-header h1{font-size:30px}.home-main{padding:14px}.home-styles{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.home-toggle,.home-toggle::after,.tabs,.tabs .ind,.home-choice,.tabs button{transition:none!important}}
+
 </style><style>
 .preview-banner{position:relative;z-index:45;max-width:516px;margin:12px auto 0;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #e8bd6d55;border-radius:16px;background:#29241c;color:#f1d4a0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;box-sizing:border-box}
 .preview-banner strong{display:block;font-size:11px;font-weight:650;line-height:1.5}.preview-banner span{display:block;font-size:10px;line-height:1.5;color:#c5b794;max-width:310px;margin-top:3px}.preview-banner label{display:flex;flex-direction:column;gap:4px;font-size:9px;flex-shrink:0}.preview-banner select{color:#f4e3bf;background:#3c3425;border:1px solid #c5aa7544;border-radius:7px;padding:4px;font:inherit;font-size:12px;max-width:105px}.preview-banner select:focus-visible{outline:2px solid #ffe4b2;outline-offset:3px}@media(max-width:560px){.preview-banner{margin:10px 16px 0}}
@@ -271,16 +344,24 @@ window.__daruvPreviewReady=function(){
 <button class="mus glass hidden" id="mus" aria-label="Включить музыку" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
 <main class="shell" id="shell">
   <section id="p-cmd" aria-labelledby="cmd-title">
-    <div class="brand"><img class="lg" alt="Персонаж Daruv" width="48" height="48"><h1 id="cmd-title">Команды</h1></div><p class="sub">Нажми карточку — примеры. Кнопка справа копирует команду.</p>
+
+    <div class="home-header"><img class="lg" alt="Daruv" width="63" height="63"><div style="flex:1;min-width:0"><div class="home-kicker">Твой помощник</div><h1 id="cmd-title">Daruv</h1><p>Управление ботом</p></div></div>
+    <div id="home-auto" class="home-main glass" aria-live="polite"><div class="home-heading"><h2>Автоответчик</h2><p>Загружаю настройки…</p></div></div>
+    <div class="home-label">Управление</div>
+    <div class="home-menu">
+      <button type="button" class="home-choice" data-auto-open="1"><span class="home-orb" data-icon="sliders" aria-hidden="true"></span><span><strong>Настройки автоответов</strong><small>Ночной режим, приветствие, ключевые слова</small></span><span class="home-chevron" aria-hidden="true">›</span></button>
+      <button type="button" class="home-choice" data-home-style="1"><span class="home-orb" data-icon="type" aria-hidden="true"></span><span><strong>Стиль автоответа</strong><small id="home-style-name">Выбрать стиль ответа</small></span><span class="home-chevron" aria-hidden="true">›</span></button>
+    </div>
+    <details class="home-command-details"><summary class="home-choice"><span class="home-orb" data-icon="bolt" aria-hidden="true"></span><span><strong>Команды</strong><small>Список и примеры</small></span><span class="home-chevron" aria-hidden="true">›</span></summary><div class="home-catalog">
     <div class="search"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><label class="sr-only" for="q">Поиск команды</label><input id="q" type="search" placeholder="Поиск команды" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="search-clear hidden" id="clear-search" aria-label="Очистить поиск"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
     <div class="seg glass" id="seg" role="group" aria-label="Доступность команд"><button data-f="base" class="on" aria-pressed="true">Бесплатные</button><button data-f="plus" aria-pressed="false">Plus команды ✦</button></div>
-    <div id="list"></div>
+    <div id="list"></div></div></details>
   </section>
   <section id="p-chats" class="hidden" aria-labelledby="chats-title"><h1 id="chats-title">Чаты</h1><p class="sub">Сохранённая переписка подключённых чатов</p><div id="chats"></div></section>
   <section id="p-me" class="hidden" aria-label="Профиль"><div id="me"></div></section>
 </main>
 <nav class="tabs glass" id="tabs" aria-label="Основные разделы"><div class="ind" id="ind" aria-hidden="true"></div>
-  <button data-t="cmd" class="on" aria-current="page"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"/></svg>Команды</button>
+  <button data-t="cmd" class="on" aria-current="page"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"/></svg>Главная</button>
   <button data-t="chats"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>Чаты</button>
   <button data-t="me"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Профиль</button>
 </nav>
@@ -307,10 +388,6 @@ var C=[
 ['mod','.clear [количество]','.очистить','Удаляет последние сообщения',['.clear 10'],1],
 ['mod','.react эмодзи','.реакция','Добавляет реакцию на новые сообщения',['.react 🔥','.react off'],1],
 ['dl','.dl ссылка','.скачать','TikTok, Instagram, YouTube и Pinterest. YouTube до 500 МБ — крупные файлы по временной ссылке',['.dl https://youtu.be/…','.dl https://vm.tiktok.com/…','.dl https://instagram.com/reel/…','.dl https://pin.it/…']],
-['auto','.afk [причина]','.афк','Сообщает собеседникам, что ты занят',['.afk Скоро вернусь','.afk off'],1],
-['auto','.auto слово | ответ','.автоответ','Отвечает на заданное ключевое слово',['.auto цена | 500 ₽','.auto list','.auto off'],1],
-['auto','.greet текст','.приветствие','Приветствует новых собеседников',['.greet Привет, {name}! Скоро отвечу','.greet off'],1],
-['auto','.night часы [текст]','.ночь','Включает автоответ в выбранные часы',['.night 23-8 Сплю, отвечу утром','.night off'],1],
 ['auto','.tpl [название]','.шаблон','Сохраняет и отправляет шаблоны ответов',['.tpl save цена Стоимость — 500 ₽','.tpl цена','.tpl list'],1],
 ['auto','.later время текст','.позже','Отправляет сообщение в этот чат позже',['.later 10m Скоро буду'],1],
 ['auto','.remind время текст','.напомни','Присылает напоминание тебе в личку',['.remind 30m Позвонить'],1],
@@ -351,18 +428,6 @@ var C=[
 ['fun','.match имя | имя','.пара','Считает шуточную совместимость имён',['.match Аня','.match Аня | Ваня']],
 ['fun','.tod','.правда','Предлагает вопрос или действие для игры',['.tod']],
 ['fun','.wish','.предсказание','Отправляет короткое пожелание',['.wish']],
-["ai",".ai вопрос",".ии","Ответ AI на вопрос; .ai on/off — автоответы в выбранном чате с согласием",[".ai Как дела?",".ai on",".ai off"],1],
-["ai",".fix текст",".исправь","Исправляет ошибки, сохраняя смысл",[".fix привт как дила"],1],
-["ai",".rewrite текст",".перепиши","Переписывает текст в выбранном стиле",[".rewrite Привет!"],1],
-["ai",".anime текст",".аниме","Энергичный стиль аниме",[".anime Привет!"],1],
-["ai",".naruto текст",".наруто","Оптимистичный стиль героя сёнэна",[".naruto Не сдавайся"],1],
-["ai",".rough текст",".грубо","Резко и прямо, без травли",[".rough Не опаздывай"],1],
-["ai",".bold текст",".дерзко","Дерзко и уверенно",[".bold Я справлюсь"],1],
-["ai",".cute текст",".мило","Мило и тепло",[".cute Доброе утро"],1],
-["ai",".police текст",".полиция","Стиль вымышленного детектива",[".police Где ты?"],1],
-["ai",".uncle текст",".дядька","Стиль добродушного дядюшки",[".uncle Как дела?"],1],
-["ai",".grandma текст",".бабушка","Заботливый стиль бабушки",[".grandma Покушай"],1],
-["ai",".teen текст",".молодёжный","Молодёжный сленг",[".teen Пойдём гулять"],1],
 ['fx','.fake [режим]','.фейк','Показывает статус набора, голосового или кружка',['.fake typing','.fake voice','.fake video']],
 ['fx','.dox [имя]','.докс','Имитация поиска данных — только шутка',['.dox','.dox Саша']],
 ['fx','.snos [причина]','.снос','Имитация жалоб — только шутка',['.snos']],
@@ -472,7 +537,7 @@ function openChat(id){var req=++CHAT_REQUEST,c=(CHATS||[]).filter(function(x){re
 function closeChat(){CHAT_REQUEST++;$('view').classList.remove('on');$('adm').classList.remove('on');$('view').setAttribute('aria-hidden','true');$('adm').setAttribute('aria-hidden','true');$('tabs').classList.remove('hide');$('tabs').inert=false;$('shell').inert=false;$('mus').inert=false;try{tg.BackButton.hide()}catch(e){}var b=document.querySelector('#tabs button.on');if(b)b.focus()}
 
 /* Profile, plans and Telegram Stars payment. */
-function loadMe(){return api('/api/me').then(function(d){ME=d;musSetup(d.music);renderMe()}).catch(function(){var u=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user;ME=u?{name:u.first_name,username:u.username,photo:u.photo_url,id:u.id,plus:{state:'none'},offline:true}:null;renderMe()})}
+function loadMe(){return api('/api/me').then(function(d){ME=d;musSetup(d.music);renderMe();homeLoad()}).catch(function(){var u=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user;ME=u?{name:u.first_name,username:u.username,photo:u.photo_url,id:u.id,plus:{state:'none'},offline:true}:null;renderMe();homeLoad()})}
 function renderMe(){
   var d=ME;if(!d){$('me').innerHTML=empty('signal','Открой через Telegram','Твой профиль и подписка доступны в Mini App внутри бота.');return}
   var p=d.plus||{state:'none'},nm=d.name||'Пользователь',pill,big,mut,pc=0,btn;
@@ -481,7 +546,6 @@ function renderMe(){
   else{pill='<span class="pill">Не активна</span>';big='Plus выключен';mut='Открой удалёнки, чаты и все команды';btn='Открыть Daruv Plus'}
   $('me').innerHTML='<div class="pf glass">'+avatar(nm,d.id,d.photo)+'<h2>'+esc(nm)+'</h2><div class="nk">'+(d.username?'@'+esc(d.username):'ID '+esc(d.id))+'</div></div>'+
   (d.offline?'<div class="notice">Не удалось обновить профиль и подписку. Попробуй ещё раз.</div><button class="btn ghost w" data-reload-me="1">Обновить профиль</button>':'<div class="sb glass"><div class="sbt"><b style="font-size:17px">Daruv Plus</b>'+pill+'</div><div class="big2">'+big+'</div><div class="mut">'+mut+'</div><div class="bar" aria-hidden="true"><i style="width:'+pc+'%"></i></div>'+(btn?'<button class="btn w" data-pay="1">'+btn+'</button>':'')+'</div><div class="stats"><div class="stat glass"><span class="mut">Баланс</span><b>'+(d.balance||0)+' ★</b></div><div class="stat glass"><span class="mut">Сохранено чатов</span><b>'+(d.chats||0)+'</b></div></div>')+
-  (d.offline?'':'<button class="btn ghost w" data-auto-open="1" style="margin-top:14px">'+icon('bolt',18)+' Автоответчик · AI</button>')+
   (d.admin?'<button class="btn white w" data-admin="1" style="margin-top:14px">'+icon('shield',18)+'Админ-панель</button>':'');
 }
 var PAYING=false;
@@ -489,7 +553,46 @@ function showPlans(){var p=ME&&ME.prices;if(!p){api('/api/me').then(function(d){
 function buy(plan){if(PAYING)return;if(!tg||!tg.openInvoice){toast('Обнови Telegram, чтобы оплатить');return}PAYING=true;toast('Открываю оплату…');post('/api/invoice',{plan:plan}).then(function(d){try{tg.openInvoice(d.link,function(st){PAYING=false;if(st==='paid'){closeSheet();toast('Оплачено. Обновляю Plus…');var n=0,old=JSON.stringify(ME&&ME.plus);(function poll(){setTimeout(function(){api('/api/me').then(function(m){ME=m;if(TAB==='me')renderMe();if(JSON.stringify(m.plus)===old&&++n<6)poll()}).catch(function(){})},1500)})()}else if(st==='failed')toast('Оплата не прошла')})}catch(e){PAYING=false;toast('Не удалось открыть оплату')}}).catch(function(){PAYING=false;toast('Не удалось создать счёт')})}
 
 /* Navigation and accessible interactions. */
-function setTab(t){if(['cmd','chats','me'].indexOf(t)<0)return;TAB=t;['cmd','chats','me'].forEach(function(k,i){$('p-'+k).classList.toggle('hidden',k!==t);var b=document.querySelectorAll('#tabs button')[i];b.classList.toggle('on',k===t);if(k===t){b.setAttribute('aria-current','page');$('ind').style.transform='translateX('+i*100+'%)'}else b.removeAttribute('aria-current')});window.scrollTo(0,0);hap();if(t==='chats')loadChats();if(t==='me')loadMe()}
+function setTab(t){if(['cmd','chats','me'].indexOf(t)<0)return;TAB=t;['cmd','chats','me'].forEach(function(k,i){$('p-'+k).classList.toggle('hidden',k!==t);var b=document.querySelectorAll('#tabs button')[i];b.classList.toggle('on',k===t);if(k===t){b.setAttribute('aria-current','page');$('ind').style.transform='translateX('+i*100+'%)'}else b.removeAttribute('aria-current')});window.scrollTo(0,0);hap();if(t==='chats')loadChats();if(t==='me')loadMe();if(t==='cmd')homeLoad()}
+
+
+var HOME_SEQ=0,HOME_SAVING=false,HOME_DIRTY=false,HOME_AUTO=null;
+function homeHead(sub,status,active){return '<div class="home-top"><span class="home-orb">'+icon('bolt',22)+'</span><div class="home-heading"><h2>Автоответчик</h2><p>'+esc(sub)+'</p></div><span class="home-status'+(active?' active':'')+'">'+esc(status)+'</span></div>'}
+function homeLoad(){
+  var box=$('home-auto'),req=++HOME_SEQ;
+  if(!box)return;
+  if(ME&&ME.plus&&ME.plus.state==='none'&&!ME.offline){
+    HOME_AUTO=null;HOME_DIRTY=false;$('home-style-name').textContent='Daruv Plus';
+    box.innerHTML=homeHead('Автоматические ответы','Plus',false)+'<p class="home-note">Настрой ответы, когда занят или не можешь ответить.</p><button class="btn w" data-pay="1" style="margin-top:12px">Открыть Daruv Plus</button>';return;
+  }
+  if(HOME_DIRTY||HOME_SAVING)return;
+  api('/api/auto').then(function(d){if(req!==HOME_SEQ||HOME_DIRTY||HOME_SAVING)return;HOME_AUTO=d;homeRender(d)}).catch(function(){
+    if(req!==HOME_SEQ||HOME_DIRTY||HOME_SAVING)return;
+    box.innerHTML=homeHead('Настройки недоступны','',false)+'<p class="home-note">Открой Mini App через Telegram с активным Plus.</p><button class="btn ghost w" data-home-retry="1" style="margin-top:12px">Повторить</button>';
+  })
+}
+function homeRender(d){
+  var box=$('home-auto');if(!box)return;
+  box.innerHTML=homeHead('Ответ, когда ты занят',d.afk?'Включён':'Выключен',!!d.afk)+
+    '<label class="home-row"><span><strong>Я не в сети / занят</strong><small>Ручной режим отсутствия</small></span><span class="home-switch"><input type="checkbox" id="home-afk" '+(d.afk?'checked':'')+'><span class="home-toggle" aria-hidden="true"></span></span></label>'+
+    '<label for="home-text" class="home-field-label">Сообщение при отсутствии</label><textarea class="home-field" id="home-text" maxlength="500" placeholder="Например: Сейчас занят, отвечу позже.">'+esc(d.afk_text||'')+'</textarea>'+
+    '<div class="home-actions"><button class="btn ghost" data-home-advanced="1">Ещё настройки</button><button class="btn" data-home-save="1">Сохранить</button></div>'+
+    '<p class="home-note">Ответ включается вручную. Telegram не сообщает боту, когда ты вышел из сети.</p>';
+  $('home-afk').addEventListener('change',function(){HOME_DIRTY=true;hap();var st=box.querySelector('.home-status');st.textContent=this.checked?'Включён*':'Выключен*';st.classList.toggle('active',this.checked)});
+  $('home-text').addEventListener('input',function(){HOME_DIRTY=true});
+  $('home-style-name').textContent=AUTO_STYLES[d.ai.style]||'Выбрать стиль ответа';
+}
+function homeSave(btn){
+  if(HOME_SAVING||!$('home-afk')||!$('home-text'))return;
+  HOME_SAVING=true;btn.disabled=true;var afk=$('home-afk'),field=$('home-text');
+  var body={section:'afk',enabled:afk.checked,text:field.value};
+  afk.disabled=true;field.disabled=true;
+  post('/api/auto',body).then(function(d){HOME_AUTO=d;HOME_DIRTY=false;homeRender(d);toast('Сохранено');hap()}).catch(function(){toast('Не удалось сохранить. Повтори попытку.')}).finally(function(){HOME_SAVING=false;btn.disabled=false;afk.disabled=false;field.disabled=false})
+}
+function homeOpenStyle(){
+  autoOpen(true)
+}
+function styleChoices(style){return '<div class="home-styles" role="radiogroup" aria-label="Стиль автоответа">'+Object.keys(AUTO_STYLES).map(function(k){return '<label class="home-style-option"><input type="radio" name="ai-style-choice" value="'+esc(k)+'" '+(k===style?'checked':'')+'><span>'+esc(AUTO_STYLES[k])+'</span></label>'}).join('')+'</div>'}
 
 var AUTO_SEQ=0,AUTO_BUSY=false;
 var AUTO_STYLES={natural:'Естественный',anime:'Аниме',naruto:'Герой сёнэна',rough:'Резкий',bold:'Дерзкий',cute:'Милый',police:'Детектив',uncle:'Дядька',grandma:'Бабушка',teen:'Молодёжный',formal:'Деловой'};
@@ -499,11 +602,11 @@ function autoSaveBtn(section){return '<button class="btn sm w" data-auto-save="'
 function autoRule(k,v){var row=document.createElement('div');row.className='auto-rule';row.innerHTML='<input class="inp rule-key" aria-label="Ключевое слово" placeholder="Ключевое слово" maxlength="60" value="'+esc(k||'')+'"><textarea class="rule-reply" aria-label="Ответ" placeholder="Ответ" maxlength="1000">'+esc(v||'')+'</textarea><button class="btn sm ghost w" data-auto-remove="1">Удалить правило</button>';return row}
 function autoStyles(style){return Object.keys(AUTO_STYLES).map(function(k){return '<option value="'+k+'" '+(k===style?'selected':'')+'>'+esc(AUTO_STYLES[k])+'</option>'}).join('')}
 function autoHour(id,val,min,max){return '<input class="inp" id="'+id+'" type="number" min="'+min+'" max="'+max+'" value="'+Number(val)+'">'}
-function autoOpen(){
+function autoOpen(styleOnly){
   var req=++AUTO_SEQ;
   if(ME&&ME.plus&&ME.plus.state==='none'){showPlans();return}
   sheet('<h3>Автоответчик</h3><div class="mut">Загрузка настроек…</div><button class="btn w ghost" data-close="1">Назад</button>');
-  api('/api/auto').then(function(d){if(req!==AUTO_SEQ||!$('ov').firstChild)return;autoRender(d)}).catch(function(){if(req===AUTO_SEQ&&$('ov').firstChild)sheet('<h3>Автоответчик</h3><div class="mut">Открой Mini App через Telegram с активным Plus.</div><button class="btn w ghost" data-close="1">Назад</button>')})
+  api('/api/auto').then(function(d){if(req!==AUTO_SEQ||!$('ov').firstChild)return;autoRender(d);if(styleOnly){var target=$('ai-style');if(target)target.closest('.auto-panel').scrollIntoView({block:'start'})}}).catch(function(){if(req===AUTO_SEQ&&$('ov').firstChild)sheet('<h3>Автоответчик</h3><div class="mut">Открой Mini App через Telegram с активным Plus.</div><button class="btn w ghost" data-close="1">Назад</button>')})
 }
 function autoRender(d){
   var a=d.ai, opts='<option value="0">Только ручные команды</option>'+d.chats.map(function(c){return '<option value="'+esc(c.id)+'" '+(String(a.chat_id)===String(c.id)?'selected':'')+'>'+esc(c.name)+'</option>'}).join('');
@@ -515,11 +618,11 @@ function autoRender(d){
   '<div class="auto-panel glass"><h4>Ключевые слова</h4><div id="auto-rules"></div><button class="btn sm ghost w" data-auto-add="1">Добавить правило</button>'+autoSaveBtn('rules')+'</div>'+
   '<div class="auto-panel glass"><h4>✦ Daruv AI</h4><div class="mut" id="ai-limit">'+(d.ready?'Запросов сегодня осталось: '+esc(d.remaining):'API пока не настроен')+'</div>'+autoCheck('ai-allowed',a.allowed,'Разрешаю передачу выбранного текста внешнему AI-сервису')+
   '<div class="mut">Текст запроса отправляется ai-funpay.ru. Не отправляй пароли или личные данные. История чата не передаётся.</div>'+
-  '<label for="ai-style">Стиль ответа</label><select id="ai-style">'+autoStyles(a.style)+'</select><label for="ai-instructions">Свои пожелания к стилю</label>'+autoArea('ai-instructions',a.instructions,500,'Коротко, неформально, без лишних эмодзи')+
+  '<label id="ai-style-label">Стиль автоответа</label><select id="ai-style" class="hidden" aria-hidden="true" tabindex="-1">'+autoStyles(a.style)+'</select>'+styleChoices(a.style)+'<label for="ai-instructions">Свои пожелания к стилю</label>'+autoArea('ai-instructions',a.instructions,500,'Коротко, неформально, без лишних эмодзи')+
   '<label for="ai-chat">Чат для AI-автоответов</label><select id="ai-chat">'+opts+'</select><div class="mut" id="ai-consent">'+esc(a.chat_id?st:'Автоответы выключены')+'. Собеседник должен согласиться; AI стоп — отключение.</div>'+autoSaveBtn('ai')+
   '<label for="ai-test">Тест ответа — только для тебя</label>'+autoArea('ai-test','',2000,'Например: Ты где? Когда ответишь?')+'<button class="btn sm ghost w" data-ai-test="1">Проверить ответ</button><div class="auto-result hidden" id="ai-result" role="status"></div></div>'+
   '<button class="btn ghost w" data-close="1">Закрыть</button>');
-  d.rules.forEach(function(r){$('auto-rules').appendChild(autoRule(r.keyword,r.reply))})
+  d.rules.forEach(function(r){$('auto-rules').appendChild(autoRule(r.keyword,r.reply))});document.querySelectorAll('input[name="ai-style-choice"]').forEach(function(r){r.addEventListener('change',function(){$('ai-style').value=r.value;hap()})})
 }
 function autoForm(section){
   if(section==='afk')return {section:section,enabled:$('auto-afk').checked,text:$('auto-afk-text').value};
@@ -531,7 +634,7 @@ function autoForm(section){
 function autoSave(btn){
   if(AUTO_BUSY)return;var body=autoForm(btn.dataset.autoSave),req=AUTO_SEQ;
   AUTO_BUSY=true;btn.disabled=true;
-  post('/api/auto',body).then(function(d){if(req===AUTO_SEQ&&$('ov').firstChild){toast('Сохранено');if(body.section==='ai'){var result=$('ai-result');result.classList.remove('hidden');result.textContent=d.ai.chat_id?'AI выбран для чата. Ответы — после согласия собеседника.':'Настройки AI сохранены.';$('ai-consent').textContent=d.ai.chat_id?'Статус: '+({pending:'ожидает согласия',accepted:'согласие получено',denied:'отказ'}[d.consent]||'ещё нет согласия'):'Автоответы выключены'}}}).catch(function(){if(req===AUTO_SEQ)toast('Не удалось сохранить. Проверь настройки.')}).finally(function(){AUTO_BUSY=false;btn.disabled=false})
+  post('/api/auto',body).then(function(d){if(!HOME_DIRTY&&!HOME_SAVING){HOME_AUTO=d;homeRender(d)}if(req===AUTO_SEQ&&$('ov').firstChild){toast('Сохранено');if(body.section==='ai'){var result=$('ai-result');result.classList.remove('hidden');result.textContent=d.ai.chat_id?'AI выбран для чата. Ответы — после согласия собеседника.':'Настройки AI сохранены.';$('ai-consent').textContent=d.ai.chat_id?'Статус: '+({pending:'ожидает согласия',accepted:'согласие получено',denied:'отказ'}[d.consent]||'ещё нет согласия'):'Автоответы выключены'}}}).catch(function(){if(req===AUTO_SEQ)toast('Не удалось сохранить. Проверь настройки.')}).finally(function(){AUTO_BUSY=false;btn.disabled=false})
 }
 function autoTest(btn){
   if(AUTO_BUSY)return;
@@ -542,7 +645,10 @@ function autoTest(btn){
 }
 
 document.addEventListener('click',function(e){var n=e.target.nodeType===1?e.target:e.target.parentElement;if(!n||!n.closest)return;var el;
-  if(n.closest('[data-auto-open]')){autoOpen();return}
+  if(el=n.closest('[data-home-save]')){homeSave(el);return}
+  if(n.closest('[data-home-retry]')){homeLoad();return}
+  if(n.closest('[data-home-style]')){homeOpenStyle();return}
+  if(n.closest('[data-home-advanced]')||n.closest('[data-auto-open]')){autoOpen();return}
   if(el=n.closest('[data-auto-save]')){autoSave(el);return}
   if(el=n.closest('[data-ai-test]')){autoTest(el);return}
   if(n.closest('[data-auto-add]')){var rules=$('auto-rules');if(rules.children.length<30)rules.appendChild(autoRule('',''));return}
