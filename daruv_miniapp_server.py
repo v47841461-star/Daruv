@@ -408,6 +408,67 @@ html.lite .tabs,html.lite .mus{backdrop-filter:blur(10px);-webkit-backdrop-filte
 @media(prefers-reduced-transparency:reduce){.glass,.tabs{background:#28333d}.ov{backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media(prefers-reduced-motion:reduce){.shell>section.tab-arrive{animation:none}}
 
+
+/* Daruv: optical, rounded controls and a readable one-column style picker. */
+:root{--glass-edge:#e9f6ff54;--glass-light:#f5fbff3d;--glass-shadow:#03080f80}
+.aurora{background:radial-gradient(ellipse at 9% 9%,#b0c1d245,transparent 46%),radial-gradient(ellipse at 93% 42%,#f04c9345,transparent 43%),radial-gradient(ellipse at 27% 88%,#7897b84d,transparent 52%),linear-gradient(145deg,#28333f,#101720 64%,#151b26)}
+.glass{background:radial-gradient(ellipse at 18% 0%,#e0eeff24,transparent 62%),linear-gradient(150deg,#c8daea20,#8fa4b510 43%,#0b15243b 71%,#a1bdde16);border:1px solid var(--glass-edge);box-shadow:inset 0 1.5px 1px #fff5,inset 0 -1.5px 1px #b4cbe535,0 8px 28px #0005}
+#home-auto,.home-more,.pf,.sb,.stat{border-radius:36px}
+.home-more{padding:7px;overflow:visible}
+.quick-row{border:1px solid #e8f3ff18;border-radius:999px;margin:0 0 6px;padding:8px 12px;min-height:62px;background:linear-gradient(145deg,#dceaff15,#b8cadb04);box-shadow:inset 0 1px 0 #fff2}
+.quick-row+.quick-row{border-top:1px solid #e8f3ff18}
+.quick-row:last-child{margin-bottom:0}
+.quick-row:active{transform:scale(.975);background:#dcecff24}
+.quick-row,.btn,.cp,.seg button,.sheet-done,.back{transition:transform .22s cubic-bezier(.2,.8,.2,1),background .25s,border-color .25s,box-shadow .25s}
+.ic,.ic.pl,.quick-icon{width:42px;height:42px;border-radius:50%;box-shadow:inset 0 1px 1px #fff4,0 3px 8px #0003}
+.search input,.seg,.seg button,.chip,.pill,.btn,.btn.sm,#home-save,.sheet-done,.tabs,.tabs .ind,.tabs button{border-radius:999px}
+.search input{background:#dcecff12;border-color:#e4f2ff35;box-shadow:inset 0 1px 2px #fff2}
+.seg{padding:5px;background:#a7bacb14;border-color:#e8f3ff38}
+.seg button.on,.seg button.on.pl{background:linear-gradient(150deg,#ecf5ff42,#a4bedf16);box-shadow:inset 0 1px 1px #fff5,0 3px 10px #0003}
+.btn,#home-save{background:radial-gradient(ellipse at 28% 0%,#ffb4d7b0,transparent 68%),linear-gradient(155deg,#ed6da5,#dc367c 57%,#a83169);color:#fff;border:1px solid #ffb6d59c;box-shadow:inset 0 1.5px 1px #ffe5f1a0,inset 0 -1.5px 2px #671e4b75,0 6px 20px #ec45813b}
+.btn.ghost,.cp,.back,.sheet-done{background:linear-gradient(150deg,#e1f0ff28,#9fb4ca12 52%,#202c3e60);border:1px solid #e9f3ff4b;box-shadow:inset 0 1.5px 1px #fff4,inset 0 -1px 1px #c5dcf12a,0 4px 12px #0003;color:#f5f8ff}
+.btn:disabled{opacity:.6;cursor:default}
+.cp,.back{border-radius:50%}
+.cp.ok{background:#217c55;border-color:#87e8ae}
+#home-auto textarea,.auto-panel textarea,.auto-panel select{border-radius:24px;border-color:#e6f4ff34}
+.tabs{background:linear-gradient(155deg,#e1eeff38,#adc7df20 30%,#25344876 72%,#c2d7ec1c);backdrop-filter:blur(30px) saturate(170%);-webkit-backdrop-filter:blur(30px) saturate(170%);border-color:#e9f5ff6b;box-shadow:inset 0 1.5px 2px #fff7,inset 0 -2px 2px #a4c0dc50,0 12px 30px #0007}
+.tabs .ind{background:radial-gradient(ellipse at 25% 0%,#f0f8ff70,transparent 65%),linear-gradient(145deg,#e3f1ff33,#9cb6d51c);border-color:#ebf4ff6b;box-shadow:inset 0 1px 2px #fff8,0 3px 8px #0004}
+.tabs button.on{color:#ffd2e6}
+.ov:has(.daruv-style-sheet){background:#050a1390;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.sheet.daruv-style-sheet{border-radius:38px 38px 0 0;padding:10px max(14px,calc(var(--sr) + 10px)) calc(var(--sb) + 18px) max(14px,calc(var(--sl) + 10px));background:radial-gradient(ellipse at 0% 0%,#788b9d58,transparent 48%),radial-gradient(ellipse at 100% 32%,#8c38644d,transparent 57%),linear-gradient(150deg,#273340f5,#141d28fa 73%)!important;border-color:#e4f1ff66;box-shadow:inset 0 1.5px 2px #fff5,0 -10px 45px #0007;max-height:calc(100vh - var(--st) - 6px);max-height:calc(100dvh - var(--st) - 6px)}
+.daruv-style-sheet:before{width:36px;height:5px;margin-bottom:12px;background:#e6edf86b}
+.style-sheet-title{display:flex;align-items:center;gap:8px;margin:0 0 6px;padding:0 2px}
+.style-sheet-title h3{font-size:25px;font-weight:750;letter-spacing:-.045em;flex:1}
+.style-close{flex:none;width:44px;height:44px;padding:0;border-radius:50%;display:grid;place-items:center;font-size:23px;line-height:1}
+.style-close:active{transform:scale(.93)}
+.style-heading-note{font-size:12px;line-height:1.45;color:#d4dce7;margin:4px 2px 14px}
+.style-source{padding:12px 13px;border:1px solid #e5f1ff36;border-radius:28px;background:linear-gradient(145deg,#dceaff18,#08131f45);margin-bottom:12px;box-shadow:inset 0 1px 1px #fff2}
+.style-source label{display:block;color:#e3eaf3;font-size:12px;font-weight:600;margin:0 0 6px}
+.style-source textarea{display:block;width:100%;min-height:56px;height:56px;padding:10px 13px;border-radius:23px;background:#0b152384;border-color:#dbeaff38;color:#fff;resize:vertical;font-size:16px;line-height:1.3}
+.style-source textarea::placeholder{color:#bcc8d9}
+.style-source-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px}
+.style-source-actions .btn{min-height:38px;padding:8px 13px;margin:0;font-size:12px}
+.style-current{color:#e1e9f3;font-size:12px;line-height:1.35;min-width:0}
+.style-current strong{display:block;color:#ffd2e5;font-size:13px;font-weight:650}
+.style-choices{display:flex;flex-direction:column;gap:8px;margin:10px 0 0}
+.style-choice{width:100%;display:flex;flex-direction:row;align-items:center;gap:11px;text-align:left;min-height:90px;padding:11px 12px;border-radius:44px;color:#fff;white-space:normal;overflow:visible;background:radial-gradient(ellipse at 9% 0%,#dceaff2b,transparent 75%),linear-gradient(150deg,#c7d9ed1c,#859db20d 55%,#111b2870);border:1px solid #e4f1ff45;box-shadow:inset 0 1px 1px #fff4,inset 0 -1px 1px #bfd5ef21,0 4px 14px #0003;transition:transform .22s cubic-bezier(.2,.8,.2,1),border-color .22s,background .22s}
+.style-choice:active{transform:scale(.977)}
+.style-choice[aria-pressed=true]{color:#fff;background:radial-gradient(ellipse at 10% 0%,#ff91c14b,transparent 75%),linear-gradient(145deg,#cd578638,#632a4b36 68%,#9a567c20);border-color:#ffa0c7d0;box-shadow:inset 0 1px 2px #ffd5e77a,inset 0 -1px 1px #fd9ac138,0 4px 18px #ee5d951c}
+.style-choice>.style-emoji{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none;font-size:22px;background:radial-gradient(ellipse at 26% 0%,#f0f8ff5c,transparent 76%),linear-gradient(150deg,#b7cde82f,#536c8a15);border:1px solid #e3efff53;box-shadow:inset 0 1px 1px #fff5,0 4px 10px #0003}
+.style-choice[aria-pressed=true]>.style-emoji{background:radial-gradient(ellipse at 26% 0%,#ffd1e65c,transparent 76%),linear-gradient(150deg,#e96a9b50,#7e355d30);border-color:#ffd0e59c}
+.style-card-copy{flex:1;min-width:0;display:block}
+.style-card-head{display:block;color:#fff;font-size:15px;line-height:1.25;font-weight:700;width:auto;letter-spacing:-.015em}
+.style-bubble{display:block;margin:4px 0 0;padding:0;width:auto;border:0;border-radius:0;background:transparent;color:#dbe4f1;font-size:13px;font-weight:450;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible;-webkit-line-clamp:unset;-webkit-box-orient:initial}
+.style-select-label{flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:32px;min-width:66px;max-width:84px;margin:0;padding:6px 9px;border-radius:999px;background:linear-gradient(150deg,#e7f2ff31,#aac3df13);border:1px solid #dfedff40;color:#eff5ff;font-size:10.5px;font-weight:650;line-height:1.15;box-shadow:inset 0 1px 0 #fff3}
+.style-choice[aria-pressed=true] .style-select-label{color:#fff;background:linear-gradient(150deg,#ee75a9b0,#c23a7780);border-color:#ffc1dc96;box-shadow:inset 0 1px 1px #ffe0ed74}
+.style-reset{flex:none;border-radius:999px;min-height:40px;padding:0 12px;font-size:12px;font-weight:650}
+.style-reset:disabled{opacity:.45}
+.style-result{font-size:13px;line-height:1.4;margin:8px 0 0;padding:9px 12px;border-radius:21px;border:1px solid #dfeeff22;background:#0c162360;max-height:100px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#f1f5fb}
+.style-result[hidden]{display:none}
+@media(max-width:360px){.style-choice{gap:7px;padding:10px 9px;border-radius:38px}.style-choice>.style-emoji{width:36px;height:36px;font-size:19px}.style-card-head{font-size:14px}.style-bubble{font-size:12px}.style-select-label{min-width:60px;padding:5px 7px;font-size:10px}.style-sheet-title h3{font-size:22px}.style-reset{padding:0 8px}}
+@media(prefers-reduced-motion:reduce){.style-choice,.quick-row,.style-close{transition:none!important}}
+@media(prefers-reduced-transparency:reduce){.glass,.tabs{background:#293644}.sheet.daruv-style-sheet{background:#202b38!important}.style-choice{background:#344353}.style-choice[aria-pressed=true]{background:#62344e}}
+
 </style></head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i></div>
@@ -670,6 +731,75 @@ function autoTest(btn){
   post('/api/ai/test',{text:t,style:$('ai-style').value,instructions:$('ai-instructions').value}).then(function(d){if(req===AUTO_SEQ&&out.isConnected){out.textContent=d.answer;$('ai-limit').textContent='Запросов сегодня осталось: '+d.remaining}}).catch(function(e){if(req===AUTO_SEQ&&out.isConnected)out.textContent=e&&e.message?e.message:'Сохрани настройки AI и проверь доступность API.'}).finally(function(){AUTO_BUSY=false;btn.disabled=false})
 }
 
+function messageStyleCatalog(){
+ return {natural:['Без стиля','◯'],funny:['Смешной','😂'],cute:['Милый','💕'],confident:['Уверенный','😎'],cold:['Холодный','🧊'],kind:['Добрый','🫶'],smart:['Умный','🧠'],beautiful:['Красивый','✨'],bold:['Дерзкий','🔥'],lazy:['Ленивый','💤'],gentle:['Нежный','🌸']};
+}
+function messageStyle(raw,key){
+ var s=String(raw==null?'':raw).trim();
+ if(!s||key==='natural'||!messageStyleCatalog()[key])return s;
+ // Avoid changing URLs, handles and inline code. The local formatter is deliberately conservative.
+ if(/(?:https?:\/\/|www\.|t\.me\/|@[\w]+|`)/i.test(s))return s;
+ var flat=s.replace(/[ \t]+/g,' ');
+ var rules={
+ funny:[[/^привет(?:!|[,.])?/i,'Хей!'],[/\bLOL\b/gi,'ахах'],[/отвечу позже/gi,'позже вернусь на связь'],[/немного занят/gi,'в режиме занятости']],
+ cute:[[/^привет(?:!|[,.])?/i,'Приветик!'],[/отвечу позже/gi,'напишу чуть позже']],
+ confident:[[/^привет(?:!|[,.])?/i,'Привет.'],[/я сейчас немного занят/gi,'Сейчас занят'],[/отвечу позже/gi,'отвечу, когда освобожусь']],
+ cold:[[/^привет(?:!|[,.])?/i,'Привет.'],[/я сейчас немного занят/gi,'Занят'],[/я немного занят/gi,'Занят']],
+ kind:[[/^привет(?:!|[,.])?/i,'Привет!'],[/отвечу позже/gi,'напишу, когда освобожусь']],
+ smart:[[/^привет(?:!|[,.])?/i,'Приветствую.'],[/я сейчас немного занят/gi,'Сейчас я занят'],[/отвечу позже/gi,'отвечу по возможности позже']],
+ beautiful:[[/^привет(?:!|[,.])?/i,'Привет!'],[/отвечу позже/gi,'напишу, как освобожусь']],
+ bold:[[/^привет(?:!|[,.])?/i,'Йо!'],[/я сейчас немного занят/gi,'Сейчас занят'],[/отвечу позже/gi,'отвечу потом']],
+ lazy:[[/^привет(?:!|[,.])?/i,'прив'],[/я сейчас немного занят/gi,'щас занят'],[/отвечу позже/gi,'напишу потом']],
+ gentle:[[/^привет(?:!|[,.])?/i,'Привет!'],[/отвечу позже/gi,'напишу чуть позже']]
+ };
+ (rules[key]||[]).forEach(function(pair){flat=flat.replace(pair[0],pair[1])});
+ var lower=flat.charAt(0).toLowerCase()+flat.slice(1),upper=flat.charAt(0).toUpperCase()+flat.slice(1);
+ var end=function(t){return /[.!?…]$/.test(t)?t:t+'.'}, bare=function(t){return t.replace(/[.!…]+$/,'')};
+ switch(key){
+  case 'funny':return bare(upper)+' 😅';
+  case 'cute':return bare(lower)+' 💕';
+  case 'confident':return end(upper.replace(/!+/g,'!'));
+  case 'cold':return end(upper.replace(/!+/g,'.').replace(/\.{2,}/g,'.'));
+  case 'kind':return end(upper)+' 🫶';
+  case 'smart':return end(upper.replace(/\s+([,.;!?])/g,'$1').replace(/!{2,}/g,'!'));
+  case 'beautiful':return '✦ '+bare(upper)+' ✨';
+  case 'bold':return /[?]$/.test(upper)?upper+' 🔥':bare(upper)+'! 🔥';
+  case 'lazy':return bare(lower.replace(/!+/g,''))+'… 💤';
+  case 'gentle':return bare(upper)+' 🌸';
+  default:return s;
+ }
+}
+function messageStyleChoices(){var c=messageStyleCatalog(),r={};Object.keys(c).forEach(function(k){r[k]=c[k][0]});return r}
+function savedMessageStyle(){
+ var key='natural';try{key=localStorage.getItem('daruv_message_style')||'natural'}catch(e){}
+ var old={soft:'gentle',casual:'lazy',formal:'smart',bright:'beautiful',minimal:'cold'};key=old[key]||key;
+ return messageStyleChoices()[key]?key:'natural';
+}
+function syncStyleLabel(){var el=$('home-style-label');if(el)el.textContent=messageStyleChoices()[savedMessageStyle()]+' · без ИИ'}
+function styleRow(k,style,source){
+ var c=messageStyleCatalog()[k],on=k===style;
+ if(!c)return '';
+ return '<button type="button" class="style-choice" data-style-choice="'+esc(k)+'" aria-pressed="'+on+'"><span class="style-emoji" aria-hidden="true">'+esc(c[1])+'</span><span class="style-card-copy"><span class="style-card-head">'+esc(c[0])+'</span><span class="style-bubble">'+esc(messageStyle(source,k))+'</span></span><span class="style-select-label">'+(on?'✓ Выбран':'Выбрать')+'</span></button>';
+}
+function openMessageStyle(){
+ var choices=messageStyleCatalog(),style=savedMessageStyle(),example='Привет! Я сейчас немного занят, отвечу позже.';
+ sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button type="button" class="sheet-done style-reset" id="style-reset"'+(style==='natural'?' disabled':'')+'>Убрать</button><button type="button" class="sheet-done style-close" data-close="1" aria-label="Закрыть">×</button></div><p class="style-heading-note">Выбери по примеру или введи свой текст. Обработка без ИИ.</p><div class="style-source"><label for="style-input">Твоё сообщение</label>'+autoArea('style-input','',2000,example)+'<div class="style-source-actions"><span class="style-current">Сейчас выбран<strong id="style-current">'+esc(choices[style][0])+'</strong></span><button type="button" class="btn ghost" id="style-copy" disabled>'+icon('copy',15)+' Копировать</button></div><div class="style-result" id="style-output" role="status" hidden></div></div><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return styleRow(k,style,example)}).join('')+'</div>');
+ var panel=$('ov').querySelector('.sheet');panel.classList.add('daruv-style-sheet');
+ var input=$('style-input'),output=$('style-output'),copyBtn=$('style-copy'),reset=$('style-reset'),current=$('style-current'),list=$('style-choices'),result='';
+ var buttons=Array.prototype.slice.call(list.querySelectorAll('button[data-style-choice]'));
+ function update(){
+   var raw=input.value.trim(),source=raw||example;result=raw?messageStyle(raw,style):'';
+   output.hidden=!raw;output.textContent=result;copyBtn.disabled=!raw;reset.disabled=style==='natural';current.textContent=choices[style][0];
+   buttons.forEach(function(b){var k=b.dataset.styleChoice,on=k===style,preview=b.querySelector('.style-bubble'),action=b.querySelector('.style-select-label');b.setAttribute('aria-pressed',String(on));if(preview)preview.textContent=messageStyle(source,k);if(action)action.textContent=on?'✓ Выбран':'Выбрать'});
+ }
+ function choose(k){if(!choices[k])return;style=k;try{localStorage.setItem('daruv_message_style',style)}catch(e){}syncStyleLabel();uiFeedback();update()}
+ buttons.forEach(function(b){b.onclick=function(){choose(b.dataset.styleChoice)}});
+ input.oninput=update;
+ copyBtn.onclick=function(){if(!copyBtn.disabled&&result){uiFeedback('success');copy(result,this)}};
+ reset.onclick=function(){choose('natural')};
+ update();
+}
+
 document.addEventListener('click',function(e){var n=e.target.nodeType===1?e.target:e.target.parentElement;if(!n||!n.closest)return;var el;
   if(n.closest('[data-style-open]')){openMessageStyle();return}
   if(n.closest('[data-auto-open]')){autoOpen();return}
@@ -739,52 +869,6 @@ function loadHomeAuto(){
       post('/api/auto',payload).then(function(){if(req===HOME_SEQ){uiFeedback('success');toast('Сохранено');loadHomeAuto()}}).catch(function(){if(req!==HOME_SEQ)return;fields.forEach(function(f){f.disabled=false});b.disabled=false;status.textContent='Не удалось сохранить';toast('Попробуй ещё раз')})
     };
   }).catch(function(status){if(req!==HOME_SEQ)return;el.innerHTML='<div class="home-error"><h4>Автоответчик</h4><p class="mut">'+(status===403?'Доступно с Daruv Plus.':'Не удалось загрузить настройки.')+'</p><button class="btn ghost w" id="home-retry">'+(status===403?'Открыть Daruv Plus':'Повторить')+'</button></div>';$('home-retry').onclick=status===403?showPlans:loadHomeAuto})
-}
-function messageStyleCatalog(){
- return {natural:['Обычный','○'],funny:['Смешной','😂'],cute:['Милый','💕'],confident:['Уверенный','😎'],cold:['Холодный','🧊'],kind:['Добрый','🫶'],smart:['Умный','🧠'],beautiful:['Красивый','✨'],bold:['Дерзкий','🔥'],lazy:['Ленивый','💤'],gentle:['Нежный','🌸']};
-}
-function messageStyle(raw,key){
- if(!raw)return '';
- var s=String(raw).trim(); if(!s||key==='natural')return s;
- var flat=s.replace(/[ \t]+/g,' '),lower=flat.charAt(0).toLowerCase()+flat.slice(1),upper=flat.charAt(0).toUpperCase()+flat.slice(1);
- var end=function(t){return /[.!?…]$/.test(t)?t:t+'.'}, bare=function(t){return t.replace(/[.!?…]+$/,'')};
- switch(key){
-  case 'funny':return bare(upper)+' 😅😂';
-  case 'cute':return bare(lower)+' 💕';
-  case 'confident':return end(upper.replace(/!+/g,'!'))+' 😎';
-  case 'cold':return end(upper.replace(/!+/g,'.').replace(/\.{2,}/g,'.'));
-  case 'kind':return end(upper)+' 🫶';
-  case 'smart':return end(upper.replace(/\s+([,.;!?])/g,'$1').replace(/!{2,}/g,'!'));
-  case 'beautiful':return '✦ '+bare(upper)+' ✨';
-  case 'bold':return bare(upper)+'! 🔥';
-  case 'lazy':return bare(lower.replace(/!+/g,''))+'… 💤';
-  case 'gentle':return bare(lower)+'… 🌸';
-  default:return s;
- }
-}
-function messageStyleChoices(){var c=messageStyleCatalog(),r={};Object.keys(c).forEach(function(k){r[k]=c[k][0]});return r}
-function savedMessageStyle(){
- var key='natural';try{key=localStorage.getItem('daruv_message_style')||'natural'}catch(e){}
- var old={soft:'gentle',casual:'lazy',formal:'smart',bright:'beautiful',minimal:'cold'};key=old[key]||key;
- return messageStyleChoices()[key]?key:'natural';
-}
-function syncStyleLabel(){var el=$('home-style-label');if(el)el.textContent=messageStyleChoices()[savedMessageStyle()]+' · без ИИ'}
-function openMessageStyle(){
- var choices=messageStyleCatalog(),style=savedMessageStyle(),example='привет! я немного занят, отвечу позже.';
- sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button class="sheet-done" data-close="1">Готово</button></div><p class="style-heading-note">Сравни стили на одном сообщении. Напиши свой текст — примеры изменятся сразу. Без ИИ.</p><div class="style-source"><label for="style-input">Твоё сообщение</label>'+autoArea('style-input','',2000,example)+'</div><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return '<button type="button" class="style-choice" data-style-choice="'+k+'" aria-pressed="'+(k===style)+'"><span class="style-card-head"><span class="style-emoji" aria-hidden="true">'+choices[k][1]+'</span>'+esc(choices[k][0])+'</span><span class="style-bubble"></span><span class="style-select-label"></span></button>'}).join('')+'</div><div class="style-footer"><div id="style-output" class="style-result" role="status"></div><button class="btn w" id="style-copy">'+icon('copy',17)+' Скопировать сообщение</button><button type="button" class="style-reset" id="style-reset">Убрать стиль</button></div>');
- var result='',buttons=Array.from($('style-choices').querySelectorAll('button'));
- function update(){
-   var raw=$('style-input').value.trim(),source=raw||example;result=messageStyle(source,style);
-   $('style-output').textContent=result;
-   $('style-copy').disabled=!raw;
-   buttons.forEach(function(b){var k=b.dataset.styleChoice,on=k===style;b.setAttribute('aria-pressed',String(on));b.querySelector('.style-bubble').textContent=messageStyle(source,k);b.querySelector('.style-select-label').textContent=on?'✓ Выбран':'Выбрать →'});
- }
- function choose(k){style=k;try{localStorage.setItem('daruv_message_style',style)}catch(e){}syncStyleLabel();uiFeedback();update()}
- buttons.forEach(function(b){b.onclick=function(){choose(b.dataset.styleChoice)}});
- $('style-input').oninput=update;
- $('style-copy').onclick=function(){if(!$('style-copy').disabled&&result){uiFeedback('success');copy(result,this)}};
- $('style-reset').onclick=function(){choose('natural')};
- update();
 }
 function uiSoundEnabled(){try{return localStorage.getItem('daruv_ui_sound')==='1'}catch(e){return false}}
 function uiFeedback(kind){
