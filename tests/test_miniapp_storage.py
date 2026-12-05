@@ -18,6 +18,7 @@ from urllib.request import Request, urlopen
 import zipfile
 
 import daruv_storage as storage
+import daruv_ai
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +39,11 @@ def initialize_bot_schema(paths):
     storage.prepare_storage(paths, allow_create=True)
     exec(compile(ast.fix_missing_locations(module), str(ROOT / "bot.py"), "exec"), namespace)
     db = namespace["Database"]()
+    pack = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_pack_init_tables")
+    namespace["db"] = db
+    exec(compile(ast.fix_missing_locations(ast.Module(body=[pack], type_ignores=[])), str(ROOT / "bot.py"), "exec"), namespace)
+    namespace["_pack_init_tables"]()
+    daruv_ai.init_schema(db.conn)
     db.conn.execute(
         "INSERT INTO users (user_id, username, full_name, plus_until, balance) VALUES (?, ?, ?, ?, ?)",
         (123, "example", "Example User", -1, 150),
@@ -124,6 +130,27 @@ class MiniAppStorageIntegrationTests(unittest.TestCase):
         self.assertEqual(status["custom_photos"], 1)
         self.assertFalse(status["needs_backup"])
         self.assertEqual(self.request("/api/admin/backup?name=../daruv.db", uid=self.app.ADMIN_ID)[0], 400)
+
+    def test_auto_settings_require_plus_and_are_owner_scoped(self):
+        self.assertEqual(self.request("/api/auto")[0], 401)
+        self.assertEqual(self.request("/api/auto", uid=456)[0], 403)
+        self.assertEqual(self.request("/api/auto", uid=456, body={"section":"afk","enabled":True})[0], 403)
+        code, initial = self.request("/api/auto", uid=123)
+        self.assertEqual(code, 200)
+        self.assertFalse(initial["ai"]["allowed"])
+        code, result = self.request("/api/auto", uid=123, body={"section":"greet","text":"Hello"})
+        self.assertEqual(code, 200)
+        self.assertEqual(result["greet"], "Hello")
+        self.assertEqual(self.request("/api/auto", uid=self.app.ADMIN_ID)[1]["greet"], "")
+        self.assertEqual(self.request("/api/ai/test", uid=123, body={"text":"Hello"})[0], 403)
+        self.assertEqual(self.request("/api/auto", uid=123, body={"section":"ai","allowed":True,"style":"natural","chat_id":999})[0], 400)
+
+    def test_ai_preview_is_private_and_provider_is_mocked(self):
+        self.assertEqual(self.request("/api/auto", uid=123, body={"section":"ai","allowed":True,"style":"cute","chat_id":0})[0], 200)
+        with mock.patch.object(daruv_ai,"configured",return_value=True), mock.patch.object(daruv_ai,"complete",return_value="Mock reply") as provider:
+            code, result = self.request("/api/ai/test", uid=123, body={"text":"Hello","style":"cute","instructions":"Short"})
+        self.assertEqual((code,result["answer"],result["remaining"]),(200,"Mock reply",19))
+        provider.assert_called_once_with("Hello","auto","cute","Short")
 
     def test_seasonal_admin_route_is_removed(self):
         self.assertEqual(self.request("/api/admin/theme", uid=self.app.ADMIN_ID, body={"ny": True})[0], 404)

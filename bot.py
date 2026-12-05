@@ -5377,19 +5377,22 @@ async def handle_ai_command(
         parts = arg.split(maxsplit=1)
         if parts and parts[0].lower() in daruv_ai.STYLES:
             style, arg = parts[0].lower(), parts[1] if len(parts) > 1 else ""
+    peer_text = False
     if not arg:
         rep = message.reply_to_message
         if rep and not getattr(rep, "has_protected_content", False):
             author = getattr(rep, "from_user", None)
             if author and (author.id == owner_id or daruv_ai.consent(db.conn, owner_id, chat_id) == "accepted"):
                 arg = rep.text or rep.caption or ""
+                peer_text = author.id != owner_id
     if not arg or len(arg) > daruv_ai.MAX_INPUT:
         await _pk_dm(bot, owner_id, "Daruv AI: напиши текст до 2000 символов после команды или ответь на своё сообщение. Для текста собеседника нужно его согласие.")
         return
     try:
         daruv_ai.reserve(db.conn, owner_id)
         result = await asyncio.to_thread(daruv_ai.complete, arg, mode, style, cfg["instructions"])
-        if not db.has_plus(owner_id) or not daruv_ai.settings(db.conn, owner_id)["allowed"]:
+        if (not db.has_plus(owner_id) or not daruv_ai.settings(db.conn, owner_id)["allowed"] or
+                (peer_text and daruv_ai.consent(db.conn, owner_id, chat_id) != "accepted")):
             return
         # A manually triggered rewrite is a user-selected text; the AI answer is marked.
         label = "✦ Daruv AI\n" if mode == "ai" else ""
@@ -5414,7 +5417,7 @@ async def ai_peer_control(bot: Bot, message: Message, owner_id: int, bc_id: str,
     cfg = daruv_ai.settings(db.conn, owner_id)
     if not cfg["allowed"] or cfg["chat_id"] != chat_id:
         return False
-    if word in ("ai согласен", "ии согласен", "ai согласна", "ии согласна") and state == "pending":
+    if word in ("ai согласен", "ии согласен", "ai согласна", "ии согласна") and state in ("pending", "denied"):
         daruv_ai.set_consent(db.conn, owner_id, chat_id, "accepted")
         await _pk_say(bot, bc_id, chat_id, "Daruv AI: автоответы разрешены. Отключить: AI стоп.")
         return True
@@ -5439,8 +5442,16 @@ async def pack_on_peer_message(
     _pk_count(owner_id, chat_id, mine=0)
     if ctype == "text" and await ai_peer_control(bot, message, owner_id, bc_id, chat_id, content):
         return
-    # AFK takes priority; its existing notice is handled by the caller.
-    if db.get_afk(owner_id):
+    # AFK takes priority over ordinary replies, after consent commands.
+    afk_row = db.get_afk(owner_id)
+    if afk_row:
+        if _pk_cooldown(("afk", owner_id, chat_id), 60.0):
+            elapsed = _format_elapsed_ru(int(time.time()) - int(afk_row["since_ts"]))
+            reason = html.escape(afk_row["reason"] or "Не указана")
+            with suppress(Exception):
+                await _pk_say(bot, bc_id, chat_id,
+                    f"○ <b>Сейчас нет на месте (AFK)</b>\n◇ Причина: <b>{reason}</b>\n"
+                    f"○ Отсутствую: <code>{elapsed}</code>")
         return
     # Keyword, first greeting, night schedule, AI: at most one answer.
     low = (content or "").lower() if ctype == "text" else ""
@@ -7189,26 +7200,6 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                         reaction=[ReactionTypeEmoji(emoji=react_emoji)],
                     )
 
-            # 4. Умный автоответчик (.afk, Plus) с антиспам-кулдауном 60 сек. на чат
-            afk_row = db.get_afk(owner_id)
-            if afk_row:
-                now_ts = time.time()
-                last_reply = AFK_REPLY_COOLDOWN.get((owner_id, chat_id), 0.0)
-                if now_ts - last_reply >= 60.0:
-                    AFK_REPLY_COOLDOWN[(owner_id, chat_id)] = now_ts
-                    elapsed = _format_elapsed_ru(int(now_ts) - int(afk_row["since_ts"]))
-                    reason_txt = html.escape(afk_row["reason"] or "Не указана")
-                    with suppress(Exception):
-                        await bot.send_message(
-                            chat_id=chat_id,
-                            text=(
-                                f"○ <b>Сейчас нет на месте (AFK)</b>\n"
-                                f"───────────────\n"
-                                f"◇ Причина: <b>{reason_txt}</b>\n"
-                                f"○ Отсутствую: <code>{elapsed}</code>"
-                            ),
-                            business_connection_id=bc_id,
-                        )
         return
 
     # ------------------------------------------------------------------
@@ -7243,7 +7234,7 @@ async def on_business_message(message: Message, bot: Bot) -> None:
             )
         if db.has_plus(owner_id):
             # Автоматически выключаем AFK, когда владелец сам написал в чат
-            if db.get_afk(owner_id):
+            if db.get_afk(owner_id) and not getattr(message, "sender_business_bot", None):
                 db.clear_afk(owner_id)
                 asyncio.create_task(
                     send_temp_business_notice(

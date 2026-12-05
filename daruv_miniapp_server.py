@@ -365,7 +365,7 @@ function copy(text,btn){function good(){if(btn){btn.classList.add('ok');setTimeo
 function manualCopy(text){sheet('<h3>Скопируй команду</h3><div class="mut">Зажми текст и выбери «Скопировать»</div><div class="manual"><label class="sr-only" for="mtx">Текст для копирования</label><textarea id="mtx" readonly>'+esc(text)+'</textarea></div><button class="btn w ghost" data-close="1">Закрыть</button>')}
 var SHEET_FOCUS=null;
 function sheet(h){if(!$('ov').firstChild)SHEET_FOCUS=document.activeElement;$('ov').innerHTML='<div class="ov" data-bg="1"><section class="sheet glass" role="dialog" aria-modal="true" aria-label="Daruv" tabindex="-1">'+h+'</section></div>';['shell','tabs','view','adm','mus'].forEach(function(k){$(k).inert=true});document.body.style.overflow='hidden';$('ov').querySelector('.sheet').focus()}
-function closeSheet(){$('ov').innerHTML='';['shell','tabs','view','adm','mus'].forEach(function(k){$(k).inert=false});$('shell').inert=$('view').classList.contains('on')||$('adm').classList.contains('on');$('tabs').inert=$('shell').inert;$('mus').inert=$('shell').inert;document.body.style.overflow='';if(SHEET_FOCUS&&SHEET_FOCUS.isConnected)SHEET_FOCUS.focus();SHEET_FOCUS=null}
+function closeSheet(){AUTO_SEQ++;$('ov').innerHTML='';['shell','tabs','view','adm','mus'].forEach(function(k){$(k).inert=false});$('shell').inert=$('view').classList.contains('on')||$('adm').classList.contains('on');$('tabs').inert=$('shell').inert;$('mus').inert=$('shell').inert;document.body.style.overflow='';if(SHEET_FOCUS&&SHEET_FOCUS.isConnected)SHEET_FOCUS.focus();SHEET_FOCUS=null}
 function post(path,body){return fetch(path,{method:'POST',headers:{'X-Init':INIT,'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(j){if(!r.ok)throw j;return j})})}
 function api(path){return fetch(path,{headers:{'X-Init':INIT}}).then(function(r){if(!r.ok)throw r.status;return r.json()})}
 function au(){return '&a='+encodeURIComponent(INIT)}
@@ -506,7 +506,7 @@ document.addEventListener('click',function(e){var n=e.target.nodeType===1?e.targ
   if(el=n.closest('[data-ai-test]')){autoTest(el);return}
   if(n.closest('[data-auto-add]')){var rules=$('auto-rules');if(rules.children.length<30)rules.appendChild(autoRule('',''));return}
   if(el=n.closest('[data-auto-remove]')){el.closest('.auto-rule').remove();return}
-  if(n.closest('[data-close]')||n.getAttribute('data-bg')){AUTO_SEQ++;closeSheet();return}
+  if(n.closest('[data-close]')||n.getAttribute('data-bg')){closeSheet();return}
   if(el=n.closest('[data-mus]')){if(el.dataset.mus==='add')$('mfile').click();else musRemove();return}
   if(el=n.closest('[data-backup-create]')){createBackup(el);return}
   if(n.closest('[data-storage-retry]')){loadStorage();return}
@@ -1603,6 +1603,7 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= (256*1024 if path == "/api/auto" else 16384 if path == "/api/ai/test" else 4096):
                     raise ValueError
+                self.connection.settimeout(15)
                 body = json.loads(self.rfile.read(length))
                 if not isinstance(body, dict):
                     raise ValueError

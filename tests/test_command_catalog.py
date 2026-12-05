@@ -32,6 +32,7 @@ REMOVED_ALIASES = set("""
 .признание .прости .ракета .салют .свидание .сердца .скучаю .слот .снег
 .споки .сюрприз .торнадо .утро .шар .эмоспам .ёлка
 .anim .аним .timer .таймер .type .печать .boom .бомба .spam .спам
+.tt .тт .тикток .ig .инста .yt .ютуб .pin .пин .ping .пинг .watch .следить .nick .ник
 """.split())
 
 FREE_EFFECTS = {
@@ -99,14 +100,15 @@ class CommandCatalogTests(unittest.TestCase):
         })
         self.assertEqual(set(ns["PACK_ALIASES"].values()), {
             "later", "remind", "auto", "greet", "night", "tpl", "bday", "tr", "tts",
-            "stt", "calc", "qr", "watch", "nick", "export", "stats", "font", "quote",
-            "photo", "geo",
+            "stt", "calc", "qr", "export", "stats", "font", "quote",
+            "photo", "geo", "ai", "fix", "rewrite", "ai_anime", "ai_naruto", "ai_rough",
+            "ai_bold", "ai_cute", "ai_police", "ai_uncle", "ai_grandma", "ai_teen",
         })
         for alias in ns["PACK_ALIASES"]:
             self.assertTrue(ns["is_plus_command"](alias), alias)
-        for command in (".mute", ".unmute", ".stop", ".ping", ".secret", ".react", ".editlog", ".save", ".clear", ".antimute", ".afk"):
+        for command in (".mute", ".unmute", ".stop", ".secret", ".react", ".editlog", ".save", ".clear", ".antimute", ".afk"):
             self.assertIn(command, ns["_KNOWN_CMD_SET"])
-        self.assertEqual(ns["DL_ALIASES"][".tt"], "tiktok")
+        self.assertEqual(ns["DL_ALIASES"], {".dl": "any", ".скачать": "any"})
 
     def test_removed_interactive_routes_and_factories_are_absent(self):
         names = {node.name for node in TREE.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}

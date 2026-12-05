@@ -43,7 +43,8 @@ class _NoRedirect(HTTPRedirectHandler):
 def configured():
     try:
         url = urlparse(AI_API_BASE)
-        return bool(AI_KEY and url.scheme == "https" and url.hostname and
+        return bool(AI_KEY and url.scheme == "https" and url.hostname in ("www.ai-funpay.ru", "ai-funpay.ru") and
+                    url.port in (None, 443) and url.path == "/v1" and
                     not url.username and not url.password and not url.query and not url.fragment)
     except ValueError:
         return False
@@ -110,6 +111,7 @@ def get_auto_settings(conn, uid):
     chats = conn.execute("SELECT chat_id,name,username FROM chat_peers WHERE owner_id=? AND chat_id>0 ORDER BY last_ts DESC LIMIT 100", (uid,)).fetchall()
     day = time.strftime("%Y-%m-%d", time.gmtime())
     row = conn.execute("SELECT count FROM daruv_ai_usage WHERE day=? AND owner_id=?", (day, uid)).fetchone()
+    total = conn.execute("SELECT COALESCE(SUM(count),0) FROM daruv_ai_usage WHERE day=?", (day,)).fetchone()[0]
     return {
         "afk": bool(afk), "afk_text": afk[0] if afk else "",
         "greet": greet[0] if greet else "",
@@ -119,7 +121,7 @@ def get_auto_settings(conn, uid):
         "rules": [{"keyword": r[0], "reply": r[1]} for r in rules],
         "ai": cfg, "consent": consent(conn, uid, cfg["chat_id"]) if cfg["chat_id"] else "",
         "chats": [{"id": str(r[0]), "name": r[1] or r[2] or str(r[0])} for r in chats],
-        "ready": configured(), "model": AI_MODEL, "remaining": max(0, DAILY_LIMIT - (row[0] if row else 0)),
+        "ready": configured(), "model": AI_MODEL, "remaining": max(0, min(DAILY_LIMIT - (row[0] if row else 0), GLOBAL_DAILY_LIMIT - total)),
     }
 
 
