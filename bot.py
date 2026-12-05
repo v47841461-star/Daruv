@@ -147,8 +147,11 @@ from aiogram.methods import (
 from aiogram.enums import ChatMemberStatus, ParseMode
 from aiogram.exceptions import (
     TelegramBadRequest,
+    TelegramEntityTooLarge,
     TelegramForbiddenError,
+    TelegramNetworkError,
     TelegramRetryAfter,
+    TelegramServerError,
 )
 from aiogram.filters import Command, CommandObject, CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
@@ -295,17 +298,21 @@ DELETED_PER_PAGE: int = 5
 ACTIVE_FX_TASKS: dict[tuple[int, int], asyncio.Task] = {}
 AFK_REPLY_COOLDOWN: dict[tuple[int, int], float] = {}  # (owner_id, chat_id) -> last reply ts
 SELF_DELETED_IDS: dict[tuple[str, int], float] = {}  # (bc_id, msg_id) -> timestamp
-ANTIMUTE_CACHE: dict[tuple[str, int], dict[str, Any]] = {}  # (bc_id, msg_id) -> info
-MUTE_FAILURE_NOTICE_COOLDOWN: dict[tuple[str, int], float] = {}  # предупреждения о потере прав на удаление
+ANTIMUTE_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}  # (bc_id, chat_id, msg_id)
+ANTIMUTE_HANDLED_IDS: dict[tuple[str, int, int], float] = {}
+ANTIMUTE_SESSIONS: dict[tuple[int, int], int] = {}  # выключение отменяет ожидающее восстановление
 
-# --- Жёсткий мут / жёсткий антимут -------------------------------------------
-# Мут (.mute) всегда жёсткий: антимут собеседника (в том числе админский) его не пробивает.
-# Поставь True, если хочешь, чтобы антимут пробивал и мут, поставленный через daruv.
-ANTIMUTE_BEATS_DARUV_MUTE: bool = False
-MUTE_DELETE_ATTEMPTS: int = 6        # сколько раз пытаться удалить сообщение замученного
-ANTIMUTE_MAX_RETRIES: int = 15       # сколько раз заново отправлять удалённое сообщение
-ANTIMUTE_WINDOW_SEC: float = 15.0    # если удалили позже, чем через столько секунд после отправки — это не мут-бот
-ANTIMUTE_INVISIBLE = ("\u2060", "\u200b", "\u200c", "\u200d", "\u2063", "\u200e")
+# --- Удаление сообщений по муту и однократное восстановление -----------------
+# Мут удаляет входящие сообщения в собственном подключённом чате в пределах прав Bot API.
+# Известный встречный мут учитываем при восстановлении сообщений.
+MUTE_DELETE_ATTEMPTS: int = 3        # только временные ошибки; без фоновой добивалки
+MUTE_RETRY_WAIT_LIMIT: float = 30.0  # длинный flood wait завершаем, а не обрезаем
+MUTE_DELETE_RECENT_TTL: float = 120.0
+MUTE_DELETE_TASKS: dict[tuple[int, int, str, int, str], asyncio.Task] = {}
+MUTE_DELETE_RECENT: dict[tuple[int, int, str, int, str], tuple[float, bool]] = {}
+MUTE_COMMANDS: dict[tuple[int, int], object] = {}
+ANTIMUTE_WINDOW_SEC: float = 15.0    # окно для одной попытки восстановления оригинала
+ANTIMUTE_HANDLED_TTL: float = 120.0
 SUB_WARN_COOLDOWN: dict[str, float] = {}  # Антиспам уведомлений админу об ошибке прав в канале
 BOT_USERNAME: str = DEFAULT_BOT_USERNAME
 
@@ -402,6 +409,7 @@ class Database:
                 until_ts INTEGER NOT NULL,      -- 0 = бессрочно, >0 = unix timestamp
                 notice_msg_id INTEGER DEFAULT NULL,
                 hard INTEGER DEFAULT 0,         -- все муты жёсткие (поле для совместимости)
+                revision TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY (owner_id, chat_id)
             );
 
@@ -520,6 +528,8 @@ class Database:
         }
         if mute_cols and "hard" not in mute_cols:
             self.conn.execute("ALTER TABLE mutes ADD COLUMN hard INTEGER DEFAULT 0")
+        if mute_cols and "revision" not in mute_cols:
+            self.conn.execute("ALTER TABLE mutes ADD COLUMN revision TEXT NOT NULL DEFAULT ''")
         self.conn.commit()
 
     # ---------- Настройки (фото, цены, подписки, режимы) ----------
@@ -939,19 +949,32 @@ class Database:
         until_ts: int,
         notice_msg_id: Optional[int] = None,
         hard: int = 0,
-    ) -> None:
+    ) -> str:
+        revision = secrets.token_hex(8)
         self.conn.execute(
             """
-            INSERT INTO mutes (owner_id, chat_id, until_ts, notice_msg_id, hard)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO mutes (owner_id, chat_id, until_ts, notice_msg_id, hard, revision)
+            VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(owner_id, chat_id) DO UPDATE SET
                 until_ts = excluded.until_ts,
                 notice_msg_id = excluded.notice_msg_id,
-                hard = excluded.hard
+                hard = excluded.hard,
+                revision = excluded.revision
             """,
-            (owner_id, chat_id, until_ts, notice_msg_id, 1 if hard else 0),
+            (owner_id, chat_id, until_ts, notice_msg_id, 1 if hard else 0, revision),
         )
         self.conn.commit()
+        return revision
+
+    def update_mute_notice(self, owner_id: int, chat_id: int, revision: str, message_id: int) -> bool:
+        """Attach the card only to the same still-active mute; never recreate a removed row."""
+        cur = self.conn.execute(
+            "UPDATE mutes SET notice_msg_id=? WHERE owner_id=? AND chat_id=? AND revision=? "
+            "AND (until_ts=0 OR until_ts>?)",
+            (message_id, owner_id, chat_id, revision, int(time.time())),
+        )
+        self.conn.commit()
+        return cur.rowcount == 1
 
     def get_mute(self, owner_id: int, chat_id: int) -> Optional[sqlite3.Row]:
         row = self.conn.execute(
@@ -1483,7 +1506,15 @@ def mark_self_deleted(bc_id: str, msg_id: int) -> None:
 
 
 def is_self_deleted(bc_id: str, msg_id: int) -> bool:
-    return SELF_DELETED_IDS.pop((bc_id, msg_id), None) is not None
+    key = (bc_id, msg_id)
+    timestamp = SELF_DELETED_IDS.get(key)
+    if timestamp is None:
+        return False
+    if time.time() - timestamp > 120:
+        SELF_DELETED_IDS.pop(key, None)
+        return False
+    # Keep the tombstone until expiry so a repeated deleted update stays ignored.
+    return True
 
 
 async def safe_delete_message(bot: Bot, chat_id: int, msg_id: Optional[int]) -> None:
@@ -2209,7 +2240,7 @@ def build_shop_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup]:
         f"<blockquote>"
         f"✦ <b>БЕЗЛИМИТ НАВСЕГДА · {p_unlim} ★</b>\n"
         f"Один платёж — полный доступ без ограничений по времени.\n"
-        f"✓ <code>.antimute</code> · обход чужих мутов\n"
+        f"✓ <code>.antimute</code> · одна попытка восстановления сообщения\n"
         f"✓ <b>Удалёнки</b> · чтение удалённых сообщений\n"
         f"✓ <code>.clear</code> · мгновенная уборка чата\n"
         f"✓ <code>.auto</code> и <code>.later</code> · автоответы и отложенные сообщения\n"
@@ -2352,6 +2383,7 @@ async def cmd_emergency_maintenance(message: Message) -> None:
 
 @router.message(Command("unmuteall"), F.from_user.id == ADMIN_ID, F.chat.type == "private")
 async def cmd_emergency_unmuteall(message: Message) -> None:
+    cancel_mute_operations()
     count = db.clear_all_mutes()
     await message.answer(f"✓ <b>Снято всех активных мутов:</b> {count}")
 
@@ -4210,6 +4242,7 @@ async def cb_admin_emerg_action(callback: CallbackQuery, bot: Bot) -> None:
             ACTIVE_FX_TASKS.pop(key, None)
         await callback.answer(f"✓ Остановлено эффектов: {cancelled}", show_alert=True)
     elif action == "unmuteall":
+        cancel_mute_operations()
         cnt = db.clear_all_mutes()
         await callback.answer(f"✓ Снято мутов: {cnt}", show_alert=True)
     elif action == "maint":
@@ -4283,37 +4316,33 @@ async def on_admin_broadcast_send(message: Message, bot: Bot, state: FSMContext)
 
 @router.callback_query(F.data.startswith("unmute:"))
 async def cb_inline_unmute(callback: CallbackQuery, bot: Bot) -> None:
-    _, owner_str, chat_str = callback.data.split(":")
-    owner_id = int(owner_str)
-    chat_id = int(chat_str)
-
-    if callback.from_user.id not in (owner_id, ADMIN_ID):
-        await callback.answer("✕ Снять мут может только владелец чата", show_alert=True)
+    parts = (callback.data or "").split(":")
+    try:
+        if len(parts) not in (3, 4) or parts[0] != "unmute":
+            raise ValueError
+        owner_id, chat_id = int(parts[1]), int(parts[2])
+    except (TypeError, ValueError):
+        await callback.answer("Некорректная кнопка.", show_alert=True)
         return
-
-    db.remove_mute(owner_id, chat_id)
-    await callback.answer("✓ Пользователь размучен")
-
-    # Обновляем карточку мута прямо в бизнес-чате
+    if callback.from_user.id != owner_id:
+        await callback.answer("Снять мут может только владелец чата.", show_alert=True)
+        return
+    message = callback.message
     user = db.get_user(owner_id)
     bc_id = user["business_connection_id"] if user else None
-    if callback.message:
-        done_txt = "○ <b>Мут снят.</b> Можете снова писать."
-        try:
-            await bot.edit_message_caption(
-                chat_id=chat_id,
-                message_id=callback.message.message_id,
-                caption=done_txt,
-                business_connection_id=bc_id,
-            )
-        except TelegramBadRequest:
-            with suppress(TelegramBadRequest):
-                await bot.edit_message_text(
-                    chat_id=chat_id,
-                    message_id=callback.message.message_id,
-                    text=done_txt,
-                    business_connection_id=bc_id,
-                )
+    mute = db.get_mute(owner_id, chat_id)
+    if (not user or not user["is_connected"] or not bc_id or not message or not mute
+            or getattr(getattr(message, "chat", None), "id", None) != chat_id
+            or getattr(message, "business_connection_id", None) != bc_id
+            or getattr(message, "message_id", None) != mute["notice_msg_id"]
+            or (len(parts) == 4 and parts[3] != mute["revision"])):
+        await callback.answer("Эта карточка мута уже неактивна.", show_alert=True)
+        return
+    # Old three-part buttons remain valid only when bound to the exact active card.
+    cancel_mute_operations(owner_id, chat_id)
+    db.remove_mute(owner_id, chat_id)
+    await callback.answer("Мут снят.")
+    await _discard_mute_notice(bot, bc_id, mute["notice_msg_id"])
 
 
 # ----------------------------------------------------------------------------
@@ -6708,95 +6737,277 @@ async def send_mute_card(
             if sent.photo and not isinstance(pic, str):
                 _MUTE_CARD_FILE_ID = sent.photo[-1].file_id
             return sent
-        except TelegramRetryAfter as e:
-            await asyncio.sleep(min(float(e.retry_after) + 0.2, 5.0))
-        except Exception as e:
-            logger.debug("Mute card photo failed: %s", e)
+        except TelegramBadRequest as exc:
+            low = str(exc).lower()
+            if not any(reason in low for reason in (
+                "wrong file identifier", "file_reference_expired", "file_id_invalid", "photo_invalid", "image_process_failed"
+            )):
+                raise
+            # Only a definitive invalid-image rejection may use the fallback image.
+            # A timeout may already have delivered the card: do not send a duplicate.
+            logger.debug("Mute card image was rejected; using the next image")
     return await bot.send_message(
         chat_id=chat_id, text=caption, reply_markup=kb, business_connection_id=bc_id
     )
 
 
 def _mute_is_hard(row: Any) -> bool:
-    """Все муты жёсткие (флаг оставлен для совместимости со старой базой)."""
+    """Сохраняет прежний флаг базы; все удаления подчиняются одинаковым лимитам Bot API."""
     return True
 
 
-async def _hard_delete_sweeper(bot: Bot, bc_id: str, message_id: int) -> None:
-    """Фоновая добивалка: если удалить сообщение жёстко замученного не вышло — пробуем ещё минуту."""
-    for _ in range(20):
-        await asyncio.sleep(3.0)
+def cancel_mute_operations(owner_id: Optional[int] = None, chat_id: Optional[int] = None) -> None:
+    """Invalidate pending manual commands and stop queued deletes when a mute is removed."""
+    def matches(owner: int, chat: int) -> bool:
+        return (owner_id is None or owner == owner_id) and (chat_id is None or chat == chat_id)
+
+    for key in list(MUTE_COMMANDS):
+        if matches(*key):
+            MUTE_COMMANDS.pop(key, None)
+    for key, task in list(MUTE_DELETE_TASKS.items()):
+        if matches(key[0], key[1]):
+            if not task.done():
+                task.cancel()
+            MUTE_DELETE_TASKS.pop(key, None)
+    for key in list(MUTE_DELETE_RECENT):
+        if matches(key[0], key[1]):
+            MUTE_DELETE_RECENT.pop(key, None)
+
+
+def _mute_revision_is_current(owner_id: int, chat_id: int, bc_id: str, revision: str) -> bool:
+    owner = db.get_user_by_connection(bc_id)
+    if not owner or owner["user_id"] != owner_id:
+        return False
+    mute = db.get_mute(owner_id, chat_id)
+    return bool(mute and mute["revision"] == revision)
+
+
+async def _delete_for_active_mute(
+    bot: Bot, bc_id: str, message_id: int, owner_id: int, chat_id: int, revision: str
+) -> bool:
+    """Retry only idempotent deletion after a transient error, while this mute is current."""
+    uncertain = False
+    for attempt in range(MUTE_DELETE_ATTEMPTS):
+        if not _mute_revision_is_current(owner_id, chat_id, bc_id, revision):
+            return False
+        mark_self_deleted(bc_id, message_id)
+        delay = 0.0
         try:
-            await bot.delete_business_messages(
+            deleted = await bot.delete_business_messages(
                 business_connection_id=bc_id, message_ids=[message_id]
             )
-            return
-        except TelegramRetryAfter as e:
-            await asyncio.sleep(min(float(e.retry_after) + 0.2, 10.0))
-        except TelegramForbiddenError:
-            return
-        except TelegramBadRequest as e:
-            low = str(e).lower()
-            if "message_id_invalid" in low or "not found" in low or "message to delete" in low:
-                return
-        except Exception:
-            pass
-
-
-async def hard_delete_business_message(
-    bot: Bot, bc_id: str, message_id: int, hard: bool = False
-) -> bool:
-    """Жёсткое удаление сообщения замученного: повторы при флуд-лимите и сетевых ошибках."""
-    mark_self_deleted(bc_id, message_id)
-    attempts = MUTE_DELETE_ATTEMPTS + (4 if hard else 0)
-    for attempt in range(attempts):
-        try:
-            await bot.delete_business_messages(
-                business_connection_id=bc_id,
-                message_ids=[message_id],
-            )
-            return True
-        except TelegramRetryAfter as e:
-            await asyncio.sleep(min(float(e.retry_after) + 0.2, 10.0))
-        except TelegramForbiddenError:
-            logger.warning("Mute: у бота нет доступа к удалению (bc=%s)", bc_id)
+            if deleted is True:
+                return True
+            if not uncertain:
+                SELF_DELETED_IDS.pop((bc_id, message_id), None)
             return False
-        except TelegramBadRequest as e:
-            low = str(e).lower()
-            if "message_id_invalid" in low or "not found" in low or "message to delete" in low:
-                return True  # уже удалено
-            await asyncio.sleep(0.35 * (attempt + 1))
-        except Exception as e:  # сеть, таймауты
-            logger.debug("Mute delete retry %s: %s", attempt + 1, e)
-            await asyncio.sleep(0.35 * (attempt + 1))
-    logger.warning("Mute: не удалось удалить сообщение %s (bc=%s)", message_id, bc_id)
-    if hard:
-        asyncio.create_task(_hard_delete_sweeper(bot, bc_id, message_id))
+        except TelegramRetryAfter as exc:
+            # Telegram rejected this attempt. Never retry before its full wait.
+            delay = max(0.0, float(exc.retry_after)) + 0.2
+            if delay > MUTE_RETRY_WAIT_LIMIT or attempt + 1 >= MUTE_DELETE_ATTEMPTS:
+                if not uncertain:
+                    SELF_DELETED_IDS.pop((bc_id, message_id), None)
+                return False
+        except TelegramForbiddenError:
+            if not uncertain:
+                SELF_DELETED_IDS.pop((bc_id, message_id), None)
+            logger.info("Mute deletion stopped: permission denied (owner=%s chat=%s)", owner_id, chat_id)
+            return False
+        except (TelegramBadRequest, TelegramEntityTooLarge) as exc:
+            low = str(exc).lower()
+            if "message to delete not found" in low or "message not found" in low:
+                return True  # Telegram explicitly confirms that the message is absent.
+            if not uncertain:
+                SELF_DELETED_IDS.pop((bc_id, message_id), None)
+            logger.info("Mute deletion stopped: permanent Telegram rejection (owner=%s chat=%s)", owner_id, chat_id)
+            return False
+        except (TelegramNetworkError, TelegramServerError, OSError, asyncio.TimeoutError):
+            uncertain = True  # The server may already have applied this idempotent deletion.
+            delay = 0.4 * (attempt + 1)
+        except Exception:
+            logger.exception("Unexpected mute deletion failure (owner=%s chat=%s)", owner_id, chat_id)
+            if not uncertain:
+                SELF_DELETED_IDS.pop((bc_id, message_id), None)
+            return False
+        if attempt + 1 >= MUTE_DELETE_ATTEMPTS:
+            return False
+        await asyncio.sleep(delay)
     return False
 
 
-def partner_muted_owner(owner_id: int, chat_id: int) -> bool:
-    """True, если собеседник замутил владельца через daruv — антимут такой мут не пробивает."""
-    if ANTIMUTE_BEATS_DARUV_MUTE:
+async def hard_delete_business_message(
+    bot: Bot, bc_id: str, message_id: int, hard: bool = False, *, owner_id: int, chat_id: int
+) -> bool:
+    """One bounded deletion job per message and mute revision; no background sweeper."""
+    mute = db.get_mute(owner_id, chat_id)
+    if not mute or not _mute_revision_is_current(owner_id, chat_id, bc_id, mute["revision"]):
         return False
+    key = (owner_id, chat_id, bc_id, message_id, mute["revision"])
+    now = time.monotonic()
+    for old_key, (timestamp, _) in list(MUTE_DELETE_RECENT.items()):
+        if now - timestamp > MUTE_DELETE_RECENT_TTL:
+            MUTE_DELETE_RECENT.pop(old_key, None)
+    if key in MUTE_DELETE_RECENT:
+        return MUTE_DELETE_RECENT[key][1]
+    task = MUTE_DELETE_TASKS.get(key)
+    if task is None:
+        task = asyncio.create_task(_delete_for_active_mute(bot, bc_id, message_id, owner_id, chat_id, mute["revision"]))
+        MUTE_DELETE_TASKS[key] = task
+    try:
+        result = await asyncio.shield(task)
+        MUTE_DELETE_RECENT[key] = (time.monotonic(), result)
+        while len(MUTE_DELETE_RECENT) > 4096:
+            MUTE_DELETE_RECENT.pop(next(iter(MUTE_DELETE_RECENT)))
+        return result
+    except asyncio.CancelledError:
+        if task.cancelled():
+            return False  # Explicit unmute cancelled the shared deletion job.
+        raise
+    finally:
+        if task.done() and MUTE_DELETE_TASKS.get(key) is task:
+            MUTE_DELETE_TASKS.pop(key, None)
+
+
+def partner_muted_owner(owner_id: int, chat_id: int) -> bool:
+    """Не восстанавливаем сообщения при известном встречном муте Daruv."""
     try:
         # у собеседника мут записан как (owner=собеседник, chat=владелец)
         return db.get_mute(chat_id, owner_id) is not None
     except Exception:
+        # Не отправляем сообщение, если проверить состояние мута невозможно.
+        return True
+
+
+def _prune_antimute_cache() -> None:
+    now_ts = time.time()
+    for key, item in list(ANTIMUTE_CACHE.items()):
+        if now_ts - item["ts"] > ANTIMUTE_WINDOW_SEC:
+            ANTIMUTE_CACHE.pop(key, None)
+            ANTIMUTE_HANDLED_IDS[key] = now_ts
+    for key, ts in list(ANTIMUTE_HANDLED_IDS.items()):
+        if now_ts - ts > ANTIMUTE_HANDLED_TTL:
+            ANTIMUTE_HANDLED_IDS.pop(key, None)
+
+
+def _reset_antimute_session(owner_id: int, chat_id: int) -> None:
+    """Смена режима инвалидирует и кэш, и уже запланированные задачи."""
+    key = (owner_id, chat_id)
+    ANTIMUTE_SESSIONS[key] = ANTIMUTE_SESSIONS.get(key, 0) + 1
+    for message_key, item in list(ANTIMUTE_CACHE.items()):
+        if item["owner_id"] == owner_id and item["chat_id"] == chat_id:
+            ANTIMUTE_CACHE.pop(message_key, None)
+
+
+def _antimute_is_current(bc_id: str, item: dict[str, Any]) -> bool:
+    """Повторно проверяем разрешение перед отправкой, в том числе после ожидания."""
+    try:
+        owner_id, chat_id = item["owner_id"], item["chat_id"]
+        owner = db.get_user_by_connection(bc_id)
+        return bool(
+            owner
+            and owner["user_id"] == owner_id
+            and item["session"] == ANTIMUTE_SESSIONS.get((owner_id, chat_id), 0)
+            and 0 <= time.time() - item["ts"] <= ANTIMUTE_WINDOW_SEC
+            and db.has_plus(owner_id)
+            and db.is_antimute_enabled(owner_id, chat_id)
+            and not partner_muted_owner(owner_id, chat_id)
+        )
+    except Exception:
         return False
 
-async def check_delete_rights(bot: Bot, bc_id: str) -> Optional[bool]:
+
+def _cache_antimute_message(message: Message, owner_id: int, bc_id: str, chat_id: int) -> None:
+    """Кэшируем только исходное сообщение владельца, без эха от бизнес-ботов."""
+    if getattr(message, "sender_business_bot", None):
+        return
+    if not message.from_user or message.from_user.id != owner_id:
+        return
+    _prune_antimute_cache()
+    key = (bc_id, chat_id, message.message_id)
+    if key in ANTIMUTE_CACHE or key in ANTIMUTE_HANDLED_IDS:
+        return
+    ctype, content, file_id = extract_message_payload(message)
+    if ctype == "other":
+        return
+    original_date = getattr(message, "date", None)
+    original_ts = original_date.timestamp() if original_date is not None else time.time()
+    item = {
+        "owner_id": owner_id,
+        "chat_id": chat_id,
+        "original_message_id": message.message_id,
+        "content_type": ctype,
+        "text": content,
+        "file_id": file_id,
+        "entities": list((message.entities if ctype == "text" else message.caption_entities) or []),
+        "ts": original_ts,
+        "session": ANTIMUTE_SESSIONS.get((owner_id, chat_id), 0),
+    }
+    if _antimute_is_current(bc_id, item):
+        ANTIMUTE_CACHE[key] = item
+
+
+def _update_antimute_message(message: Message, owner_id: int, bc_id: str, chat_id: int) -> None:
+    """Правка обновляет содержимое, но не продлевает окно и не создаёт новый оригинал."""
+    item = ANTIMUTE_CACHE.get((bc_id, chat_id, message.message_id))
+    if not item or item["owner_id"] != owner_id or getattr(message, "sender_business_bot", None):
+        return
+    ctype, content, file_id = extract_message_payload(message)
+    if ctype == "other" or not _antimute_is_current(bc_id, item):
+        ANTIMUTE_CACHE.pop((bc_id, chat_id, message.message_id), None)
+        return
+    item.update(
+        content_type=ctype, text=content, file_id=file_id,
+        entities=list((message.entities if ctype == "text" else message.caption_entities) or []),
+    )
+
+
+def _take_antimute_message(bc_id: str, chat_id: int, message_id: int, owner_id: int) -> Optional[dict[str, Any]]:
+    """Атомарно забираем оригинал: повтор события удаления не создаст новую задачу."""
+    key = (bc_id, chat_id, message_id)
+    item = ANTIMUTE_CACHE.pop(key, None)
+    if not item or key in ANTIMUTE_HANDLED_IDS:
+        return None
+    ANTIMUTE_HANDLED_IDS[key] = time.time()
+    if item["owner_id"] != owner_id or not _antimute_is_current(bc_id, item):
+        return None
+    return item
+
+async def check_delete_rights(bot: Bot, bc_id: str, owner_id: Optional[int] = None) -> Optional[bool]:
     """Есть ли у бота право удалять сообщения собеседников. None — не удалось выяснить."""
     try:
         conn = await bot.get_business_connection(business_connection_id=bc_id)
     except Exception:
         return None
+    if not getattr(conn, "is_enabled", False):
+        return False
+    if owner_id is not None and getattr(getattr(conn, "user", None), "id", None) != owner_id:
+        return False
+    if getattr(conn, "id", bc_id) != bc_id:
+        return False
     rights = getattr(conn, "rights", None)
     if rights is not None:
         val = getattr(rights, "can_delete_all_messages", None)
         if val is not None:
             return bool(val)
     return None
+
+
+async def _mute_owner_notice(bot: Bot, owner_id: int, text: str) -> None:
+    """Manual-command feedback stays in the owner's private bot conversation."""
+    with suppress(Exception):
+        await bot.send_message(chat_id=owner_id, text=text)
+
+
+async def _discard_mute_notice(bot: Bot, bc_id: str, message_id: Optional[int]) -> None:
+    if not message_id:
+        return
+    mark_self_deleted(bc_id, message_id)
+    try:
+        await bot.delete_business_messages(business_connection_id=bc_id, message_ids=[message_id])
+    except (TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter):
+        SELF_DELETED_IDS.pop((bc_id, message_id), None)
+    except Exception:
+        pass  # An ambiguous result must not trigger another send or deletion loop.
 
 
 @router.business_message()
@@ -6821,29 +7032,10 @@ async def on_business_message(message: Message, bot: Bot) -> None:
         # включая повторно отправленные сообщения. Сам мут хранится в SQLite.
         mute = db.get_mute(owner_id, chat_id)
         if mute:
-            deleted = await hard_delete_business_message(
-                bot, bc_id, message.message_id, hard=_mute_is_hard(mute)
+            await hard_delete_business_message(
+                bot, bc_id, message.message_id, hard=_mute_is_hard(mute),
+                owner_id=owner_id, chat_id=chat_id,
             )
-            if not deleted:
-                # Не спамим владельцу предупреждениями, если Telegram отказал в удалении.
-                notice_key = (bc_id, chat_id)
-                now_ts = time.time()
-                last_notice = MUTE_FAILURE_NOTICE_COOLDOWN.get(notice_key, 0.0)
-                if now_ts - last_notice >= 600:
-                    MUTE_FAILURE_NOTICE_COOLDOWN[notice_key] = now_ts
-                    for old_key, old_ts in list(MUTE_FAILURE_NOTICE_COOLDOWN.items()):
-                        if now_ts - old_ts > 86400:
-                            MUTE_FAILURE_NOTICE_COOLDOWN.pop(old_key, None)
-                    with suppress(Exception):
-                        await bot.send_message(
-                            chat_id=owner_id,
-                            text=(
-                                "⚠ <b>Daruv не смог удалить сообщение в активном муте.</b>\n"
-                                "Проверь, что у подключённого бизнес-бота включено право "
-                                "<b>«Удалять полученные сообщения»</b>. Мут сохранён и "
-                                "попробует удалить следующие сообщения."
-                            ),
-                        )
             return
 
         # 2. Кэшируем сообщение собеседника для трекера «Удалёнки» и .editlog
@@ -6974,24 +7166,9 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                     schedule_secret_delete(bot, bc_id, message.message_id, secret_delay)
                 )
 
-            # Кэш для обхода чужого мута (.antimute)
-            if db.is_antimute_enabled(owner_id, chat_id) and not partner_muted_owner(owner_id, chat_id):
-                ctype, content, file_id = extract_message_payload(message)
-                ANTIMUTE_CACHE[(bc_id, message.message_id)] = {
-                    "owner_id": owner_id,
-                    "chat_id": chat_id,
-                    "content_type": ctype,
-                    "text": content,
-                    "file_id": file_id,
-                    "entities": list((message.entities or message.caption_entities or [])),
-                    "ts": time.time(),
-                    "retries": 0,
-                }
-                # Очищаем старые записи из памяти (> 60 сек)
-                now_ts = time.time()
-                stale = [k for k, v in ANTIMUTE_CACHE.items() if now_ts - v["ts"] > ANTIMUTE_WINDOW_SEC + 30]
-                for k in stale:
-                    ANTIMUTE_CACHE.pop(k, None)
+            # Одна попытка восстановления оригинала; тайное удаление не отменяем.
+            if secret_delay <= 0:
+                _cache_antimute_message(message, owner_id, bc_id, chat_id)
         return
 
     # Разбираем команду через точку
@@ -7075,64 +7252,76 @@ async def on_business_message(message: Message, bot: Bot) -> None:
 
     # ---------- .mute / .мут ----------
     if cmd in (".mute", ".мут"):
-        await clean_cmd_msg()
+        cancel_mute_operations(owner_id, chat_id)
+        command_token = object()
+        command_key = (owner_id, chat_id)
+        MUTE_COMMANDS[command_key] = command_token
+        try:
+            await clean_cmd_msg()
+            if MUTE_COMMANDS.get(command_key) is not command_token:
+                return
+            if arg and not re.fullmatch(r"\d{1,16}\s*[smhdсмчд]?", arg.strip().lower()):
+                await _mute_owner_notice(bot, owner_id, "Формат: <code>.mute 10m</code>; без времени — бессрочно.")
+                return
+            seconds, label = parse_duration(arg)
+            until_ts = (int(time.time()) + seconds) if seconds > 0 else 0
+            if (arg and seconds <= 0) or until_ts >= 2 ** 63:
+                await _mute_owner_notice(bot, owner_id, "Укажи положительное время, например <code>.mute 10m</code>.")
+                return
 
-        # Не включаем мут, если не подтверждено право удалять входящие сообщения.
-        # Иначе пользователь увидел бы карточку «Вы замучены», хотя Bot API
-        # не позволит Daruv обеспечить это ограничение.
-        delete_rights = await check_delete_rights(bot, bc_id)
-        if delete_rights is not True:
-            if delete_rights is False:
-                rights_text = (
-                    "У Daruv нет права удалять полученные сообщения.\n"
-                    "Открой <i>Настройки → Telegram Business → Чат-боты</i> и включи "
-                    "<b>«Удалять полученные сообщения»</b>."
+            delete_rights = await check_delete_rights(bot, bc_id, owner_id)
+            if MUTE_COMMANDS.get(command_key) is not command_token:
+                return
+            connection_owner = db.get_user_by_connection(bc_id)
+            if not connection_owner or connection_owner["user_id"] != owner_id:
+                await _mute_owner_notice(bot, owner_id, "Подключение Daruv выключено. Новый мут не включён.")
+                return
+            if delete_rights is not True:
+                text = (
+                    "Для мута включи у Daruv право <b>«Удалять полученные сообщения»</b> в настройках Telegram Business."
+                    if delete_rights is False else
+                    "Права Telegram не подтверждены. Настройки мута не изменены."
                 )
-            else:
-                rights_text = (
-                    "Не удалось проверить права Telegram Business.\n"
-                    "Мут не включён, чтобы не показывать ложное подтверждение. "
-                    "Проверь подключение Daruv и повтори команду."
-                )
-            with suppress(Exception):
-                await bot.send_message(
-                    chat_id=owner_id,
-                    text=f"⚠ <b>Мут не включён</b>\n{rights_text}",
-                )
-            return
+                await _mute_owner_notice(bot, owner_id, text)
+                return
 
-        seconds, label = parse_duration(arg)
-        until_ts = (int(time.time()) + seconds) if seconds > 0 else 0
-
-        unmute_kb = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    styled_btn(
-                        "○ Размутить",
-                        style="success",
-                        callback_data=f"unmute:{owner_id}:{chat_id}",
-                    )
-                ]
-            ]
-        )
-        notice_text = (
-            f"✕ <b>Вы замучены</b> ({label})\n"
-            f"───────────────\n"
-            f"Ваши сообщения удаляются автоматически."
-        )
-        # Мут включаем СРАЗУ, до отправки карточки — иначе сообщения проскакивают в этот зазор
-        db.set_mute(owner_id, chat_id, until_ts, None, hard=1)
-        sent = await send_mute_card(bot, bc_id, chat_id, notice_text, unmute_kb)
-        db.set_mute(owner_id, chat_id, until_ts, sent.message_id, hard=1)
+            # Start before the card request, then only attach its ID with a revision check.
+            until_ts = (int(time.time()) + seconds) if seconds > 0 else 0
+            revision = db.set_mute(owner_id, chat_id, until_ts, None, hard=1)
+            unmute_kb = InlineKeyboardMarkup(inline_keyboard=[[
+                styled_btn("○ Размутить", style="success",
+                           callback_data=f"unmute:{owner_id}:{chat_id}:{revision}")
+            ]])
+            notice_text = (
+                f"✕ <b>Вы замучены</b> ({label})\n"
+                f"───────────────\n"
+                f"Включено автоматическое удаление входящих сообщений."
+            )
+            try:
+                sent = await send_mute_card(bot, bc_id, chat_id, notice_text, unmute_kb)
+            except Exception:
+                logger.info("Mute card delivery was not confirmed (owner=%s chat=%s)", owner_id, chat_id)
+                if _mute_revision_is_current(owner_id, chat_id, bc_id, revision):
+                    await _mute_owner_notice(bot, owner_id, f"Мут включён ({label}). Подтверждение карточки не получено.")
+                return
+            if (MUTE_COMMANDS.get(command_key) is not command_token
+                    or not _mute_revision_is_current(owner_id, chat_id, bc_id, revision)
+                    or not db.update_mute_notice(owner_id, chat_id, revision, sent.message_id)):
+                await _discard_mute_notice(bot, bc_id, sent.message_id)
+        finally:
+            if MUTE_COMMANDS.get(command_key) is command_token:
+                MUTE_COMMANDS.pop(command_key, None)
         return
 
     # ---------- .unmute / .размут ----------
     if cmd in (".unmute", ".размут"):
-        await clean_cmd_msg()
+        cancel_mute_operations(owner_id, chat_id)
+        previous_mute = db.get_mute(owner_id, chat_id)
         db.remove_mute(owner_id, chat_id)
-        asyncio.create_task(
-            send_temp_business_notice(bot, bc_id, chat_id, "✓ <b>Мут снят.</b>", delay=3.0)
-        )
+        await clean_cmd_msg()
+        if previous_mute:
+            await _discard_mute_notice(bot, bc_id, previous_mute["notice_msg_id"])
+        await _mute_owner_notice(bot, owner_id, "Мут снят." if previous_mute else "В этом чате нет активного мута.")
         return
 
     # ---------- .stop / .стоп ----------
@@ -7284,8 +7473,8 @@ async def on_business_message(message: Message, bot: Bot) -> None:
 
     # ---------- .antimute (PLUS) ----------
     if cmd in (".antimute", ".антимут"):
-        await clean_cmd_msg()
         if not db.has_plus(owner_id):
+            await clean_cmd_msg()
             asyncio.create_task(
                 send_temp_business_notice(
                     bot,
@@ -7298,11 +7487,11 @@ async def on_business_message(message: Message, bot: Bot) -> None:
             return
 
         enabled = db.toggle_antimute(owner_id, chat_id)
+        _reset_antimute_session(owner_id, chat_id)
+        # Выключение отменяет ожидающую отправку до первого сетевого ожидания.
+        await clean_cmd_msg()
         status_txt = (
-            "✦ <b>Anti-Mute включён.</b>\nDaruv попытается восстановить отправленное тобой "
-            "сообщение, если Telegram пришлёт событие об его удалении. Это не гарантирует "
-            "доставку при блокировке собеседником, ограничениях Telegram или отсутствии "
-            "необходимых прав. Собственный мут Daruv остаётся приоритетным."
+            "✦ <b>Anti-Mute включён.</b>\nОдна попытка восстановления, без повторной цепочки."
             if enabled
             else "○ <b>Anti-Mute выключен.</b>"
         )
@@ -7374,13 +7563,15 @@ async def on_edited_business_message(message: Message, bot: Bot) -> None:
         _, _edited_text, _ = extract_message_payload(message)
         db.mark_chat_edited(owner_id, chat_id, message.message_id, _edited_text)
     if sender.id == owner_id:
+        _update_antimute_message(message, owner_id, bc_id, chat_id)
         return
 
     # Жёсткий мут: правки сообщений замученного тоже удаляем
     _mute_row = db.get_mute(owner_id, chat_id)
     if _mute_row:
         await hard_delete_business_message(
-            bot, bc_id, message.message_id, hard=_mute_is_hard(_mute_row)
+            bot, bc_id, message.message_id, hard=_mute_is_hard(_mute_row),
+            owner_id=owner_id, chat_id=chat_id,
         )
         return
 
@@ -7437,34 +7628,10 @@ async def on_deleted_business_messages(event: BusinessMessagesDeleted, bot: Bot)
             db.mark_chat_deleted(owner_id, chat_id, mid)
 
         # ------------------------------------------------------------------
-        # 1. ПРОВЕРКА ANTI-MUTE (если чужой бот удалил сообщение владельца)
+        # 1. ОДНА ПОПЫТКА ВОССТАНОВЛЕНИЯ ОРИГИНАЛА (автор удаления неизвестен)
         # ------------------------------------------------------------------
-        am_item = ANTIMUTE_CACHE.pop((bc_id, mid), None)
-        if (
-            am_item
-            and has_plus
-            and db.is_antimute_enabled(owner_id, chat_id)
-            and not partner_muted_owner(owner_id, chat_id)
-            and (time.time() - am_item["ts"] <= ANTIMUTE_WINDOW_SEC)
-            and am_item["retries"] >= ANTIMUTE_MAX_RETRIES
-        ):
-            with suppress(Exception):
-                await bot.send_message(
-                    chat_id=owner_id,
-                    text=(
-                        "⚠ <b>Anti-Mute не пробился</b>\n"
-                        "Сообщение удаляют снова и снова — жёсткий мут стоит на стороне собеседника."
-                    ),
-                )
-            continue
-        if (
-            am_item
-            and has_plus
-            and db.is_antimute_enabled(owner_id, chat_id)
-            and not partner_muted_owner(owner_id, chat_id)
-            and (time.time() - am_item["ts"] <= ANTIMUTE_WINDOW_SEC)
-            and am_item["retries"] < ANTIMUTE_MAX_RETRIES
-        ):
+        am_item = _take_antimute_message(bc_id, chat_id, mid, owner_id)
+        if am_item:
             asyncio.create_task(_antimute_redeliver(bot, bc_id, am_item))
             continue
 
@@ -7576,76 +7743,56 @@ async def _send_deleted_notice(
 
 
 async def _antimute_redeliver(bot: Bot, bc_id: str, item: dict[str, Any]) -> None:
-    """
-    Жёсткий обход чужого мута: отправляет удалённое сообщение заново почти мгновенно,
-    с сохранением форматирования, каждый раз в другой «упаковке» (невидимые символы
-    в начале/конце), для всех типов вложений. Цепочка идёт, пока сообщение не удержится.
-    """
-    retries = int(item.get("retries", 0))
-    await asyncio.sleep(0.2 if retries == 0 else min(0.3 + 0.15 * retries, 2.5))
-    chat_id = item["chat_id"]
-    owner_id = item.get("owner_id")
-    if owner_id and partner_muted_owner(owner_id, chat_id):
-        return  # мут от daruv сильнее — не пробиваем
+    """Одна отправка исходного сообщения, без обфускации, ретраев и цепочки копий."""
+    # Ставим флаг до первого await: одну задачу нельзя запустить дважды.
+    if item.get("claimed"):
+        return
+    item["claimed"] = True
+    if not _antimute_is_current(bc_id, item):
+        return
+    await asyncio.sleep(0.2)
+    if not _antimute_is_current(bc_id, item):
+        return
     ctype = item["content_type"]
-    raw_text = item["text"] or ""
+    body = item["text"] or ""
     file_id = item["file_id"]
     entities = item.get("entities") or None
-    inv = ANTIMUTE_INVISIBLE[retries % len(ANTIMUTE_INVISIBLE)]
-    inv2 = ANTIMUTE_INVISIBLE[(retries * 2 + 1) % len(ANTIMUTE_INVISIBLE)]
+    # Telegram entities используют смещения в исходном тексте. HTML и невидимые
+    # символы не добавляем; отключаем parse_mode даже для обычного текста с '<'.
+    text_kw = {"parse_mode": None, "entities": entities}
+    cap_kw = {"parse_mode": None, "caption_entities": entities}
+    common = {"chat_id": item["chat_id"], "business_connection_id": bc_id}
 
-    if entities:
-        # форматирование сохраняем через entities: символы только в конец (смещения не ломаются)
-        body = f"{raw_text}{inv}{inv2}" if raw_text else ""
-        text_kw: dict[str, Any] = {"parse_mode": None}
-        cap_kw: dict[str, Any] = {"parse_mode": None, "caption_entities": entities}
-        text_kw["entities"] = entities
-    else:
-        esc = html.escape(raw_text)
-        body = (f"{inv}{esc}{inv2}" if retries % 2 else f"{esc}{inv}") if esc else ""
-        text_kw = {}
-        cap_kw = {}
-    if not body:
-        cap_kw = {}
-    common = {"chat_id": chat_id, "business_connection_id": bc_id}
-
-    for attempt in range(3):
-        try:
-            if ctype == "text" and body:
-                sent = await bot.send_message(text=body, **text_kw, **common)
-            elif ctype == "photo" and file_id:
-                sent = await bot.send_photo(photo=file_id, caption=body or None, **cap_kw, **common)
-            elif ctype == "voice" and file_id:
-                sent = await bot.send_voice(voice=file_id, caption=body or None, **cap_kw, **common)
-            elif ctype == "video" and file_id:
-                sent = await bot.send_video(video=file_id, caption=body or None, **cap_kw, **common)
-            elif ctype == "video_note" and file_id:
-                sent = await bot.send_video_note(video_note=file_id, **common)
-            elif ctype == "audio" and file_id:
-                sent = await bot.send_audio(audio=file_id, caption=body or None, **cap_kw, **common)
-            elif ctype == "document" and file_id:
-                sent = await bot.send_document(document=file_id, caption=body or None, **cap_kw, **common)
-            elif ctype == "animation" and file_id:
-                sent = await bot.send_animation(animation=file_id, caption=body or None, **cap_kw, **common)
-            elif ctype == "sticker" and file_id:
-                sent = await bot.send_sticker(sticker=file_id, **common)
-            else:
-                return
-
-            # Запоминаем отправленное, чтобы обойти и повторное удаление
-            ANTIMUTE_CACHE[(bc_id, sent.message_id)] = {
-                **item,
-                "ts": time.time(),
-                "retries": retries + 1,
-            }
+    try:
+        if ctype == "text" and body:
+            sent = await bot.send_message(text=body, **text_kw, **common)
+        elif ctype == "photo" and file_id:
+            sent = await bot.send_photo(photo=file_id, caption=body or None, **cap_kw, **common)
+        elif ctype == "voice" and file_id:
+            sent = await bot.send_voice(voice=file_id, caption=body or None, **cap_kw, **common)
+        elif ctype == "video" and file_id:
+            sent = await bot.send_video(video=file_id, caption=body or None, **cap_kw, **common)
+        elif ctype == "video_note" and file_id:
+            sent = await bot.send_video_note(video_note=file_id, **common)
+        elif ctype == "audio" and file_id:
+            sent = await bot.send_audio(audio=file_id, caption=body or None, **cap_kw, **common)
+        elif ctype == "document" and file_id:
+            sent = await bot.send_document(document=file_id, caption=body or None, **cap_kw, **common)
+        elif ctype == "animation" and file_id:
+            sent = await bot.send_animation(animation=file_id, caption=body or None, **cap_kw, **common)
+        elif ctype == "sticker" and file_id:
+            sent = await bot.send_sticker(sticker=file_id, **common)
+        else:
             return
-        except TelegramRetryAfter as e:
-            await asyncio.sleep(min(float(e.retry_after) + 0.2, 8.0))
-        except TelegramForbiddenError:
-            return
-        except Exception as e:
-            logger.debug("Anti-mute redeliver retry %s: %s", attempt + 1, e)
-            await asyncio.sleep(0.3 * (attempt + 1))
+        # Удаление восстановленной копии не начинает новую цепочку. Событие эха,
+        # пришедшее до ответа API, отсеивается по sender_business_bot в кэше.
+        key = (bc_id, item["chat_id"], sent.message_id)
+        ANTIMUTE_HANDLED_IDS[key] = time.time()
+        ANTIMUTE_CACHE.pop(key, None)
+    except Exception as exc:
+        # При тайм-ауте результат отправки неизвестен. Повтор мог бы создать
+        # дубликат; при Forbidden/RetryAfter тоже останавливаемся молча.
+        logger.debug("Anti-mute restore stopped: %s", type(exc).__name__)
 
 
 # ============================================================================
