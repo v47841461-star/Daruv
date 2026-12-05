@@ -30,6 +30,9 @@ import re
 import secrets
 import socket
 import sqlite3
+import shutil
+import daruv_ai
+import daruv_downloads
 import subprocess
 import sys
 import tempfile
@@ -2149,11 +2152,8 @@ def build_commands_base() -> tuple[str, InlineKeyboardMarkup]:
         "○ <b>Бесплатные команды</b>\n"
         "───────────────\n"
         f"<b>Скачать видео и фото</b> — {DL_FREE_PER_DAY} загрузок в день\n"
-        "<blockquote><code>.tt ссылка</code> — TikTok\n"
-        "<code>.ig ссылка</code> — Instagram\n"
-        "<code>.yt ссылка</code> — YouTube\n"
-        "<code>.pin ссылка</code> — Pinterest\n"
-        "<code>.dl ссылка</code> — определить сервис</blockquote>\n"
+        "<blockquote><code>.dl ссылка</code> — TikTok, Instagram, YouTube, Pinterest.\n"
+        "YouTube до 500 МБ; большие файлы — временной ссылкой.</blockquote>\n"
         "<b>Пранки и реакции · бесплатно</b>\n"
         "<blockquote><code>.troll</code> — серия шуточных фраз\n"
         "<code>.haha</code> — смех и реакция на сообщение\n"
@@ -2163,7 +2163,7 @@ def build_commands_base() -> tuple[str, InlineKeyboardMarkup]:
         "<code>.stop</code> — остановить текущий эффект\n"
         "<i>.dox и .snos — пранки: без поиска данных и отправки жалоб.</i></blockquote>\n"
         "<b>Чат и инструменты</b>\n"
-        "<blockquote expandable><code>.mute 10m</code> · <code>.unmute</code> · <code>.ping</code>\n"
+        "<blockquote expandable><code>.mute 10m</code> · <code>.unmute</code>\n"
         "<code>.time город</code> · <code>.year</code> · <code>.age дд.мм.гггг</code>\n"
         "<code>.pct 15 2000</code> · <code>.split 3500 4</code>\n"
         "<code>.pass</code> · <code>.rom 2026</code> · <code>.bin</code> · <code>.morse</code></blockquote>\n"
@@ -2186,13 +2186,18 @@ def build_commands_plus(has_plus: bool) -> tuple[str, InlineKeyboardMarkup]:
         f"{status_line} · загрузки без дневного лимита\n\n"
         "<b>Чат и история</b>\n"
         "<blockquote expandable>△ Удалёнки — сохранённые удалённые сообщения\n"
-        "<code>.antimute</code> · <code>.editlog</code> · <code>.save</code> · <code>.watch</code>\n"
+        "<code>.antimute</code> · <code>.editlog</code> · <code>.save</code>\n"
         "<code>.secret 10</code> · <code>.afk причина</code> · <code>.react 🔥</code>\n"
-        "<code>.clear 10</code> · <code>.nick</code> · <code>.export</code> · <code>.stats</code></blockquote>\n"
+        "<code>.clear 10</code> · <code>.export</code> · <code>.stats</code></blockquote>\n"
         "<b>Автоответы и планирование</b>\n"
         "<blockquote expandable><code>.later 10m текст</code> · <code>.remind 30m текст</code>\n"
         "<code>.auto слово | ответ</code> · <code>.greet текст</code>\n"
         "<code>.night 23-8 текст</code> · <code>.tpl</code> · <code>.bday 25.12</code></blockquote>\n"
+        "<b>Daruv AI · Plus</b>\n"
+        "<blockquote expandable><code>.ai вопрос</code> · <code>.fix текст</code> · <code>.rewrite текст</code>\n"
+        "<code>.anime</code> · <code>.naruto</code> · <code>.rough</code> · <code>.bold</code>\n"
+        "<code>.cute</code> · <code>.police</code> · <code>.uncle</code> · <code>.grandma</code> · <code>.teen</code>\n"
+        "Настройки и тест — Профиль → Автоответчик в Mini App. <code>.ai on</code> / <code>.ai off</code> — автоответы в выбранном чате с согласия собеседника.</blockquote>\n"
         "<b>Текст и медиа</b>\n"
         "<blockquote expandable><code>.tr en</code> · <code>.tts текст</code> · <code>.stt</code>\n"
         "<code>.calc 2+2</code> · <code>.qr текст</code>\n"
@@ -4561,8 +4566,18 @@ PACK_ALIASES: dict[str, str] = {
     ".stt": "stt", ".расшифровка": "stt",
     ".calc": "calc", ".счёт": "calc", ".счет": "calc",
     ".qr": "qr", ".кьюар": "qr",
-    ".watch": "watch", ".следить": "watch",
-    ".nick": "nick", ".ник": "nick",
+    ".ai": "ai", ".ии": "ai",
+    ".fix": "fix", ".исправь": "fix",
+    ".rewrite": "rewrite", ".перепиши": "rewrite",
+    ".anime": "ai_anime", ".аниме": "ai_anime",
+    ".naruto": "ai_naruto", ".наруто": "ai_naruto",
+    ".rough": "ai_rough", ".грубо": "ai_rough",
+    ".bold": "ai_bold", ".дерзко": "ai_bold",
+    ".cute": "ai_cute", ".мило": "ai_cute",
+    ".police": "ai_police", ".полиция": "ai_police",
+    ".uncle": "ai_uncle", ".дядька": "ai_uncle",
+    ".grandma": "ai_grandma", ".бабушка": "ai_grandma",
+    ".teen": "ai_teen", ".молодёжный": "ai_teen",
     ".export": "export", ".экспорт": "export",
     ".stats": "stats", ".стат": "stats",
     ".font": "font", ".шрифт": "font",
@@ -4576,7 +4591,7 @@ PACK_COOLDOWN: dict[tuple, float] = {}
 
 KNOWN_OWNER_CMDS: tuple[str, ...] = tuple(sorted(
     set(PACK_ALIASES) | set(FREE_EFFECT_ALIASES) | {
-        ".mute", ".мут", ".unmute", ".размут", ".stop", ".стоп", ".ping", ".пинг",
+        ".mute", ".мут", ".unmute", ".размут", ".stop", ".стоп",
         ".editlog", ".редакт", ".secret", ".секрет", ".afk", ".афк",
         ".react", ".реакция", ".save", ".сейв", ".antimute", ".антимут", ".clear", ".очистить",
     }, key=len, reverse=True,
@@ -5057,6 +5072,7 @@ def _pack_init_tables() -> None:
 
 
 _pack_init_tables()
+daruv_ai.init_schema(db.conn)
 
 
 # ---------- общие помощники ----------
@@ -5326,70 +5342,155 @@ def _pk_count(owner_id: int, chat_id: int, mine: int) -> None:
     db.conn.commit()
 
 
+async def handle_ai_command(
+    bot: Bot, message: Message, owner_id: int, bc_id: str, chat_id: int, name: str, arg: str
+) -> None:
+    if not db.has_plus(owner_id):
+        return
+    cfg = daruv_ai.settings(db.conn, owner_id)
+    if name == "ai" and arg.lower() == "off":
+        daruv_ai.save_auto_settings(db.conn, owner_id, {
+            "section": "ai", "allowed": cfg["allowed"], "style": cfg["style"],
+            "instructions": cfg["instructions"], "chat_id": 0,
+        })
+        await _pk_dm(bot, owner_id, "Daruv AI: автоответы выключены.")
+        return
+    if not cfg["allowed"]:
+        await _pk_dm(bot, owner_id, "✦ Включи Daruv AI в Mini App: Профиль → Автоответчик. Там же информация об обработке текста.")
+        return
+    if name == "ai" and arg.lower() == "on":
+        if chat_id <= 0 or getattr(message.chat, "type", "private") != "private":
+            await _pk_dm(bot, owner_id, "AI-автоответчик доступен только в личной переписке.")
+            return
+        db.upsert_peer(owner_id, chat_id, getattr(message.chat, "username", None) or "",
+                       getattr(message.chat, "full_name", None) or "")
+        daruv_ai.save_auto_settings(db.conn, owner_id, {
+            "section": "ai", "allowed": True, "style": cfg["style"],
+            "instructions": cfg["instructions"], "chat_id": chat_id,
+        })
+        await _pk_dm(bot, owner_id, "AI-автоответчик выбран для этого чата. Он начнёт отвечать после согласия собеседника.")
+        return
+    mode, style = name, cfg["style"]
+    if name.startswith("ai_"):
+        mode, style = "rewrite", name[3:]
+    if mode == "rewrite" and name == "rewrite":
+        parts = arg.split(maxsplit=1)
+        if parts and parts[0].lower() in daruv_ai.STYLES:
+            style, arg = parts[0].lower(), parts[1] if len(parts) > 1 else ""
+    if not arg:
+        rep = message.reply_to_message
+        if rep and not getattr(rep, "has_protected_content", False):
+            author = getattr(rep, "from_user", None)
+            if author and (author.id == owner_id or daruv_ai.consent(db.conn, owner_id, chat_id) == "accepted"):
+                arg = rep.text or rep.caption or ""
+    if not arg or len(arg) > daruv_ai.MAX_INPUT:
+        await _pk_dm(bot, owner_id, "Daruv AI: напиши текст до 2000 символов после команды или ответь на своё сообщение. Для текста собеседника нужно его согласие.")
+        return
+    try:
+        daruv_ai.reserve(db.conn, owner_id)
+        result = await asyncio.to_thread(daruv_ai.complete, arg, mode, style, cfg["instructions"])
+        if not db.has_plus(owner_id) or not daruv_ai.settings(db.conn, owner_id)["allowed"]:
+            return
+        # A manually triggered rewrite is a user-selected text; the AI answer is marked.
+        label = "✦ Daruv AI\n" if mode == "ai" else ""
+        await _pk_say(bot, bc_id, chat_id, html.escape(label + result))
+    except daruv_ai.AIError as exc:
+        await _pk_dm(bot, owner_id, html.escape(str(exc)))
+    except Exception:
+        await _pk_dm(bot, owner_id, "Daruv AI: запрос не завершён.")
+
+
+async def ai_peer_control(bot: Bot, message: Message, owner_id: int, bc_id: str, chat_id: int, content: str) -> bool:
+    """Only the other participant can grant/revoke consent. Never forward a consent message."""
+    sender = message.from_user
+    if chat_id <= 0 or sender.id != chat_id or getattr(sender, "is_bot", False):
+        return False
+    state = daruv_ai.consent(db.conn, owner_id, chat_id)
+    word = (content or "").strip().casefold()
+    if word in ("ai стоп", "ии стоп") and state:
+        daruv_ai.set_consent(db.conn, owner_id, chat_id, "denied")
+        await _pk_say(bot, bc_id, chat_id, "Daruv AI: автоответы в этом чате отключены.")
+        return True
+    cfg = daruv_ai.settings(db.conn, owner_id)
+    if not cfg["allowed"] or cfg["chat_id"] != chat_id:
+        return False
+    if word in ("ai согласен", "ии согласен", "ai согласна", "ии согласна") and state == "pending":
+        daruv_ai.set_consent(db.conn, owner_id, chat_id, "accepted")
+        await _pk_say(bot, bc_id, chat_id, "Daruv AI: автоответы разрешены. Отключить: AI стоп.")
+        return True
+    if not state and daruv_ai.configured():
+        daruv_ai.set_consent(db.conn, owner_id, chat_id, "pending")
+        try:
+            await _pk_say(bot, bc_id, chat_id, "✦ Daruv AI — автоматический помощник. Для ответа текст нового сообщения передаётся внешнему AI-сервису ai-funpay.ru. Без истории чата. Если согласны, напишите «AI согласен». Отключить: «AI стоп».")
+        except Exception:
+            db.conn.execute("DELETE FROM daruv_ai_consent WHERE owner_id=? AND chat_id=? AND state='pending'", (owner_id,chat_id))
+            db.conn.commit()
+            raise
+        return True
+    return False
+
+
 async def pack_on_peer_message(
     bot: Bot, message: Message, owner_id: int, bc_id: str, chat_id: int, ctype: str, content: str
 ) -> None:
     sender = message.from_user
+    if getattr(message, "sender_business_bot", None) or getattr(sender, "is_bot", False):
+        return
     _pk_count(owner_id, chat_id, mine=0)
-
-    # .nick — история смен имени / юзернейма собеседника
-    uname, fname = sender.username or "", sender.full_name or ""
-    last = db.conn.execute(
-        "SELECT username, name FROM pk_names WHERE owner_id=? AND chat_id=? ORDER BY id DESC LIMIT 1",
-        (owner_id, chat_id),
-    ).fetchone()
-    if not last or last["username"] != uname or last["name"] != fname:
-        db.conn.execute(
-            "INSERT INTO pk_names (owner_id, chat_id, username, name, seen_at) VALUES (?,?,?,?,?)",
-            (owner_id, chat_id, uname, fname, int(time.time())),
-        )
-        db.conn.commit()
-
-    # .watch — личное уведомление о сообщении от выбранного человека
-    if db.conn.execute(
-        "SELECT 1 FROM pk_watch WHERE owner_id=? AND chat_id=?", (owner_id, chat_id)
-    ).fetchone():
-        shown = html.escape((content or f"[{ctype}]")[:300])
-        await _pk_dm(
-            bot, owner_id,
-            f"◉ <b>{html.escape(fname or uname or str(sender.id))}</b>\n<i>{shown}</i>",
-        )
-
-    # .greet — автоприветствие при первом сообщении
+    if ctype == "text" and await ai_peer_control(bot, message, owner_id, bc_id, chat_id, content):
+        return
+    # AFK takes priority; its existing notice is handled by the caller.
+    if db.get_afk(owner_id):
+        return
+    # Keyword, first greeting, night schedule, AI: at most one answer.
+    low = (content or "").lower() if ctype == "text" else ""
+    if low:
+        for row in db.conn.execute("SELECT keyword, reply FROM pk_autoreply WHERE owner_id=? ORDER BY length(keyword) DESC, keyword", (owner_id,)).fetchall():
+            if row["keyword"] in low:
+                if _pk_cooldown(("auto", owner_id, chat_id), 30.0):
+                    with suppress(Exception):
+                        await _pk_say(bot, bc_id, chat_id, html.escape(row["reply"]), reply_to=message.message_id)
+                return
     greet = db.conn.execute("SELECT text FROM pk_greet WHERE owner_id=?", (owner_id,)).fetchone()
     if greet:
-        done = db.conn.execute(
-            "SELECT 1 FROM pk_greeted WHERE owner_id=? AND chat_id=?", (owner_id, chat_id)
-        ).fetchone()
+        done = db.conn.execute("SELECT 1 FROM pk_greeted WHERE owner_id=? AND chat_id=?", (owner_id,chat_id)).fetchone()
         if not done:
-            db.conn.execute(
-                "INSERT OR IGNORE INTO pk_greeted (owner_id, chat_id) VALUES (?,?)", (owner_id, chat_id)
-            )
+            db.conn.execute("INSERT OR IGNORE INTO pk_greeted (owner_id, chat_id) VALUES (?,?)", (owner_id,chat_id))
             db.conn.commit()
-            text = greet["text"].replace("{name}", sender.first_name or fname or "")
             with suppress(Exception):
-                await _pk_say(bot, bc_id, chat_id, html.escape(text))
-
-    # .auto — автоответы по ключевым словам
-    low = (content or "").lower()
-    if low:
-        for row in db.conn.execute(
-            "SELECT keyword, reply FROM pk_autoreply WHERE owner_id=?", (owner_id,)
-        ).fetchall():
-            if row["keyword"] in low and _pk_cooldown(("auto", owner_id, chat_id, row["keyword"]), 30.0):
-                with suppress(Exception):
-                    await _pk_say(bot, bc_id, chat_id, html.escape(row["reply"]), reply_to=message.message_id)
-                break
-
-    # .night — ночной автоответ по расписанию (если не включён .afk)
+                await _pk_say(bot,bc_id,chat_id,html.escape(greet["text"].replace("{name}", sender.first_name or "")))
+            return
     night = db.conn.execute("SELECT * FROM pk_night WHERE owner_id=?", (owner_id,)).fetchone()
-    if night and not db.get_afk(owner_id):
+    if night:
         h = _pk_local_now(night["tz"]).hour
         s, e = night["start_h"], night["end_h"]
         inside = (s <= h < e) if s <= e else (h >= s or h < e)
-        if inside and _pk_cooldown(("night", owner_id, chat_id), 6 * 3600):
-            with suppress(Exception):
-                await _pk_say(bot, bc_id, chat_id, html.escape(night["text"]))
+        if inside:
+            if _pk_cooldown(("night",owner_id,chat_id),6*3600):
+                with suppress(Exception):
+                    await _pk_say(bot,bc_id,chat_id,html.escape(night["text"]))
+            return
+    if not low or len(content) > daruv_ai.MAX_INPUT or getattr(message, "has_protected_content", False):
+        return
+    cfg = daruv_ai.settings(db.conn, owner_id)
+    if not cfg["allowed"] or cfg["chat_id"] != chat_id or sender.id != chat_id or chat_id <= 0:
+        return
+    if daruv_ai.consent(db.conn, owner_id, chat_id) != "accepted":
+        return
+    if not daruv_ai.configured() or not _pk_cooldown(("ai_auto", owner_id, chat_id), 60.0):
+        return
+    try:
+        daruv_ai.reserve(db.conn, owner_id)
+        answer = await asyncio.to_thread(daruv_ai.complete,content,"auto",cfg["style"],cfg["instructions"])
+        if (not db.has_plus(owner_id) or daruv_ai.settings(db.conn,owner_id) != cfg or
+                daruv_ai.consent(db.conn,owner_id,chat_id) != "accepted" or
+                db.get_mute(owner_id,chat_id) or db.get_afk(owner_id)):
+            return
+        await _pk_say(bot,bc_id,chat_id,html.escape("✦ Daruv AI · автоответ\n"+answer+"\nОтключить: AI стоп"),reply_to=message.message_id)
+    except daruv_ai.AIError:
+        pass
+    except Exception:
+        logger.info("Daruv AI auto-reply skipped")
 
 
 # ---------- планировщик (.later / .remind / .bday) ----------
@@ -5585,6 +5686,10 @@ async def handle_pack_command(
 ) -> None:
     note = lambda text, delay=4.0: _pk_note(bot, bc_id, chat_id, text, delay)  # noqa: E731
     now = int(time.time())
+
+    if name in ("ai", "fix", "rewrite") or name.startswith("ai_"):
+        await handle_ai_command(bot, message, owner_id, bc_id, chat_id, name, arg)
+        return
 
     # ===== .photo / .geo — одноразовые ссылки с явным согласием получателя (только Plus) =====
     if name in ("photo", "geo"):
@@ -5979,36 +6084,6 @@ async def handle_pack_command(
         await bot.send_photo(chat_id=chat_id, photo=BufferedInputFile(png, "qr.png"), business_connection_id=bc_id)
         return
 
-    # ===== .watch =====
-    if name == "watch":
-        on = db.conn.execute("SELECT 1 FROM pk_watch WHERE owner_id=? AND chat_id=?", (owner_id, chat_id)).fetchone()
-        if on:
-            db.conn.execute("DELETE FROM pk_watch WHERE owner_id=? AND chat_id=?", (owner_id, chat_id))
-            note("○ <b>Уведомления выключены.</b>", 3.0)
-        else:
-            db.conn.execute("INSERT OR IGNORE INTO pk_watch (owner_id, chat_id) VALUES (?,?)", (owner_id, chat_id))
-            note(f"✓ <b>Слежу за {html.escape(peer_label)}</b> — каждое сообщение придёт в ЛС бота.", 4.0)
-        db.conn.commit()
-        return
-
-    # ===== .nick =====
-    if name == "nick":
-        rows = db.conn.execute(
-            "SELECT username, name, seen_at FROM pk_names WHERE owner_id=? AND chat_id=? ORDER BY id", (owner_id, chat_id)
-        ).fetchall()
-        if not rows:
-            note("○ Пока нет данных — собеседник ещё не писал.", 4.0)
-            return
-        lines = [
-            f"• {datetime.utcfromtimestamp(r['seen_at'] + PACK_TZ_DEFAULT * 3600).strftime('%d.%m.%Y')} · "
-            f"{html.escape(r['name'] or '—')}" + (f" · @{html.escape(r['username'])}" if r["username"] else "")
-            for r in rows[-15:]
-        ]
-        extra = "" if len(rows) > 1 else "\n\n<i>Смен пока не замечено — слежу с первого сообщения.</i>"
-        await _pk_dm(bot, owner_id, f"◈ <b>История имён · {html.escape(peer_label)}</b>\n───────────────\n" + "\n".join(lines) + extra)
-        note("✓ История отправлена в ЛС бота.", 2.5)
-        return
-
     # ===== .export =====
     if name == "export":
         cached = db.conn.execute(
@@ -6256,10 +6331,6 @@ async def auto_save_replied_media(
 
 DL_ALIASES: dict[str, str] = {
     ".dl": "any", ".скачать": "any",
-    ".tt": "tiktok", ".тт": "tiktok", ".тикток": "tiktok",
-    ".ig": "instagram", ".инста": "instagram",
-    ".yt": "youtube", ".ютуб": "youtube",
-    ".pin": "pinterest", ".пин": "pinterest",
 }
 DL_DOMAINS: dict[str, tuple[str, ...]] = {
     "tiktok": ("tiktok.com",),
@@ -6268,7 +6339,9 @@ DL_DOMAINS: dict[str, tuple[str, ...]] = {
     "pinterest": ("pinterest.com", "pin.it", "pinterest.ru"),
 }
 DL_FREE_PER_DAY: int = 5                 # лимит без Plus (с Plus — безлимит)
-DL_MAX_BYTES: int = 49 * 1024 * 1024     # боты могут отправлять файлы до 50 МБ
+DL_MAX_BYTES: int = 49 * 1024 * 1024     # безопасный предел обычной отправки в Telegram
+DL_YOUTUBE_MAX_BYTES: int = 500 * 1024 * 1024
+DL_YOUTUBE_SLOTS = asyncio.Semaphore(1)
 DL_SLOTS = asyncio.Semaphore(3)          # не больше 3 загрузок одновременно
 DL_BUSY: set[int] = set()
 # Необязательно: файл cookies.txt (Instagram и YouTube иногда требуют вход)
@@ -6383,6 +6456,19 @@ def _dl_run(url: str, service: str, folder: str) -> list[tuple[str, str]]:
     """Блокирующее скачивание (запускается в отдельном потоке)."""
     _dl_check_public(url)
     too_big = False
+    max_bytes = DL_YOUTUBE_MAX_BYTES if service == "youtube" and MINIAPP_URL.startswith("https://") else DL_MAX_BYTES
+    deadline = time.monotonic() + (900 if service == "youtube" else 180)
+    if max_bytes > DL_MAX_BYTES and shutil.disk_usage(folder).free < max_bytes * 2 + 64 * 1024 * 1024:
+        raise OSError("Insufficient temporary disk space")
+
+    def limit_download(progress):
+        nonlocal too_big
+        if time.monotonic() > deadline:
+            raise TimeoutError("download deadline")
+        if (progress.get("downloaded_bytes") or 0) > max_bytes:
+            too_big = True
+            raise ValueError("too big")
+
     try:
         import yt_dlp
 
@@ -6393,11 +6479,13 @@ def _dl_run(url: str, service: str, folder: str) -> list[tuple[str, str]]:
             "format": ("bv*[height<=720][vcodec^=avc1]+ba[ext=m4a]/" + single) if has_ffmpeg else single,
             "merge_output_format": "mp4",
             "noplaylist": True, "playlist_items": "1-5",
-            "max_filesize": DL_MAX_BYTES,
+            "max_filesize": max_bytes,
+            "progress_hooks": [limit_download],
+            "postprocessor_hooks": [limit_download],
             "quiet": True, "no_warnings": True, "noprogress": True,
             "socket_timeout": 20, "retries": 2,
             "match_filter": lambda info, *, incomplete=False: (
-                "слишком длинное видео" if (info.get("duration") or 0) > 900 or info.get("is_live") else None
+                "слишком длинное видео" if info.get("is_live") or (service != "youtube" and (info.get("duration") or 0) > 900) else None
             ),
         }
         if DL_COOKIES and os.path.isfile(DL_COOKIES):
@@ -6415,7 +6503,7 @@ def _dl_run(url: str, service: str, folder: str) -> list[tuple[str, str]]:
             continue
         if re.search(r"\.f\d+\.", name):  # несклеенные дорожки
             continue
-        if os.path.getsize(path) > DL_MAX_BYTES:
+        if os.path.getsize(path) > max_bytes:
             too_big = True
             continue
         files.append(("photo" if ext in ("jpg", "jpeg", "png") else "video", path))
@@ -6462,10 +6550,6 @@ async def handle_download(
     if not service:
         await notice("✕ Поддерживаются только TikTok, Instagram, YouTube и Pinterest.")
         return
-    wanted = DL_ALIASES[cmd]
-    if wanted != "any" and wanted != service:
-        await notice("✕ Ссылка с другого сайта. Используй <code>.dl ссылка</code>.")
-        return
     plus = db.has_plus(owner_id)
     if not plus and dl_used_today(owner_id) >= DL_FREE_PER_DAY:
         await notice(f"✦ Бесплатные загрузки на сегодня закончились ({DL_FREE_PER_DAY}).\nС <b>Plus</b> — без лимита.")
@@ -6482,20 +6566,31 @@ async def handle_download(
             status = await bot.send_message(chat_id=chat_id, text="⏳ <i>Скачиваю…</i>", **extra)
         async with DL_SLOTS:
             with tempfile.TemporaryDirectory(prefix="daruv_dl_") as folder:
-                files = await asyncio.wait_for(asyncio.to_thread(_dl_run, url, service, folder), timeout=180)
+                if service == "youtube":
+                    async with DL_YOUTUBE_SLOTS:
+                        files = await asyncio.to_thread(_dl_run, url, service, folder)
+                else:
+                    files = await asyncio.to_thread(_dl_run, url, service, folder)
                 if not files:
                     raise LookupError("nothing")
                 caption = f"◈ via @{BOT_USERNAME}"
                 for index, (kind, path) in enumerate(files):
                     kwargs: dict[str, Any] = {"chat_id": chat_id, "caption": caption if index == 0 else None, **extra}
-                    if kind == "video":
+                    if kind == "video" and os.path.getsize(path) > DL_MAX_BYTES:
+                        if service != "youtube" or not MINIAPP_URL.startswith("https://"):
+                            raise ValueError("too big")
+                        token = await asyncio.to_thread(daruv_downloads.publish, path)
+                        link = MINIAPP_URL.rstrip("/") + "/dl-file/" + token
+                        await bot.send_message(chat_id=chat_id, text=f"✓ Видео готово.\n<a href=\"{html.escape(link, quote=True)}\">Скачать видео</a>\nСсылка действует 30 минут. Не пересылай её, если не хочешь делиться файлом.", disable_web_page_preview=True, **extra)
+                    elif kind == "video":
                         await bot.send_video(video=FSInputFile(path), supports_streaming=True, request_timeout=180, **kwargs)
                     else:
                         await bot.send_photo(photo=FSInputFile(path), request_timeout=60, **kwargs)
         if not plus:
             dl_count(owner_id)
     except ValueError as exc:
-        reason = "✕ Файл больше 50 МБ — Telegram не даёт боту его отправить." if "too big" in str(exc) else "✕ Не удалось открыть ссылку."
+        limit_mb = 500 if service == "youtube" and MINIAPP_URL.startswith("https://") else 50
+        reason = f"✕ Файл превышает лимит {limit_mb} МБ." if "too big" in str(exc) else "✕ Не удалось открыть ссылку."
         await notice(reason)
     except Exception as exc:
         logger.info("Скачивание не удалось (%s): %s", service, exc)
@@ -6513,7 +6608,7 @@ async def handle_download(
 
 @router.message(
     StateFilter(None), F.chat.type == "private",
-    F.text.regexp(r"(?i)^\.(dl|скачать|tt|тт|тикток|ig|инста|yt|ютуб|pin|пин)(\s|$)"),
+    F.text.regexp(r"(?i)^\.(dl|скачать)(\s|$)"),
 )
 async def on_private_download(message: Message, bot: Bot) -> None:
     """Те же команды скачивания работают прямо в личке бота."""
@@ -7078,7 +7173,7 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                 )
             )
 
-        # 2b. Plus Pack: статистика, ники, слежка, автоприветствие, автоответы, ночной режим
+        # 2b. Plus Pack: статистика и единый автоответчик
         if db.has_plus(owner_id):
             with suppress(Exception):
                 await pack_on_peer_message(bot, message, owner_id, bc_id, chat_id, ctype, content)
@@ -7528,17 +7623,6 @@ async def on_business_message(message: Message, bot: Bot) -> None:
             )
         return
 
-    # ---------- .ping ----------
-    if cmd in (".ping", ".пинг"):
-        t0 = time.perf_counter()
-        await clean_cmd_msg()
-        ms = int((time.perf_counter() - t0) * 1000)
-        asyncio.create_task(
-            send_temp_business_notice(
-                bot, bc_id, chat_id, f"◈ <b>Daruv Online</b> · <code>{ms} ms</code>", delay=3.0
-            )
-        )
-        return
 
 
 # ----------------------------------------------------------------------------
