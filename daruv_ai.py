@@ -71,6 +71,10 @@ def init_schema(conn):
             text TEXT NOT NULL DEFAULT 'Сейчас занят, отвечу позже.',
             since_ts INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS daruv_auto_timing (
+            owner_id INTEGER PRIMARY KEY,
+            delay_minutes INTEGER NOT NULL DEFAULT 5 CHECK(delay_minutes IN (1,2,3,5,10,15,20,30,45,60))
+        );
         CREATE TABLE IF NOT EXISTS daruv_auto_activity (
             owner_id INTEGER PRIMARY KEY, last_ts INTEGER NOT NULL
         );
@@ -126,10 +130,10 @@ DEFAULT_AUTO_TEXT = "Сейчас занят, отвечу позже."
 
 
 def auto_mode(conn, uid):
-    row = conn.execute("SELECT inactive,delayed,text,since_ts FROM daruv_auto_mode WHERE owner_id=?", (uid,)).fetchone()
+    row = conn.execute("SELECT m.inactive,m.delayed,m.text,m.since_ts,COALESCE(t.delay_minutes,5) FROM daruv_auto_mode m LEFT JOIN daruv_auto_timing t ON m.owner_id=t.owner_id WHERE m.owner_id=?", (uid,)).fetchone()
     if row:
-        return dict(inactive=bool(row[0]), delayed=bool(row[1]), text=row[2], since_ts=row[3])
-    return dict(inactive=False, delayed=False, text=DEFAULT_AUTO_TEXT, since_ts=0)
+        return dict(inactive=bool(row[0]), delayed=bool(row[1]), text=row[2], since_ts=row[3], delay_minutes=row[4])
+    return dict(inactive=False, delayed=False, text=DEFAULT_AUTO_TEXT, since_ts=0, delay_minutes=AUTO_DELAY//60)
 
 
 def auto_owner_activity(conn, uid, chat_id, now=None):
@@ -150,10 +154,11 @@ def auto_is_inactive(conn, uid, cfg, now=None):
 def auto_queue(conn, uid, chat_id, bc_id, now=None, immediate=False):
     """One pending or delivered reply per unanswered conversation. New messages do not reset its timer."""
     now = int(time.time()) if now is None else int(now)
+    delay = AUTO_DELAY if immediate else auto_mode(conn, uid)["delay_minutes"] * 60
     with conn:
         conn.execute("DELETE FROM daruv_auto_pending WHERE owner_id=? AND chat_id=? AND due_ts<?", (uid,chat_id,now-86400))
         conn.execute("INSERT OR IGNORE INTO daruv_auto_pending(owner_id,chat_id,bc_id,due_ts,sent) VALUES (?,?,?,?,0)",
-                     (uid,chat_id,bc_id,now if immediate else now+AUTO_DELAY))
+                     (uid,chat_id,bc_id,now if immediate else now+delay))
         if immediate:
             return conn.execute("UPDATE daruv_auto_pending SET sent=1,due_ts=? WHERE owner_id=? AND chat_id=? AND sent=0", (now,uid,chat_id)).rowcount == 1
     return False
@@ -205,16 +210,20 @@ def save_auto_settings(conn, uid, body):
         delayed = body.get("delayed") is True
         text = clean_text(body.get("text", ""), 500) or DEFAULT_AUTO_TEXT
         previous = auto_mode(conn, uid)
+        delay_minutes = body.get("delay_minutes", previous["delay_minutes"])
+        if type(delay_minutes) is not int or delay_minutes not in (1,2,3,5,10,15,20,30,45,60):
+            raise ValueError("delay_minutes")
         now = int(time.time())
         since = previous["since_ts"] if previous["inactive"] == inactive and previous["since_ts"] else now
         with conn:
             conn.execute("INSERT INTO daruv_auto_mode VALUES (?,?,?,?,?) ON CONFLICT(owner_id) DO UPDATE SET inactive=excluded.inactive,delayed=excluded.delayed,text=excluded.text,since_ts=excluded.since_ts",
                          (uid,int(inactive),int(delayed),text,since))
+            conn.execute("INSERT INTO daruv_auto_timing(owner_id,delay_minutes) VALUES (?,?) ON CONFLICT(owner_id) DO UPDATE SET delay_minutes=excluded.delay_minutes", (uid,delay_minutes))
             if manual:
                 conn.execute("INSERT INTO afk_status(owner_id,reason,since_ts) VALUES(?,?,?) ON CONFLICT(owner_id) DO UPDATE SET reason=excluded.reason", (uid,text,now))
             else:
                 conn.execute("DELETE FROM afk_status WHERE owner_id=?", (uid,))
-            if previous["inactive"] != inactive or previous["delayed"] != delayed or manual:
+            if previous["inactive"] != inactive or previous["delayed"] != delayed or previous["delay_minutes"] != delay_minutes or manual:
                 conn.execute("DELETE FROM daruv_auto_pending WHERE owner_id=?", (uid,))
     elif section == "afk":
         enabled = body.get("enabled") is True

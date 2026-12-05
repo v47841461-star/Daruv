@@ -46,5 +46,21 @@ class AutoModesTest(unittest.TestCase):
         a.save_auto_settings(self.db,1,dict(section="home",delayed=False,text="Later"))
         self.assertEqual(a.auto_due(self.db,1300),[])
 
+    def test_configurable_delay_is_persisted_and_used(self):
+        a.save_auto_settings(self.db,1,dict(section="home",delayed=True,text="Later",delay_minutes=10))
+        self.assertEqual(a.auto_mode(self.db,1)["delay_minutes"],10)
+        a.auto_queue(self.db,1,2,"bc",1000)
+        self.assertEqual(a.auto_due(self.db,1599),[])
+        self.assertEqual(a.auto_due(self.db,1600),[(1,2,"bc",1600)])
+        a.save_auto_settings(self.db,1,dict(section="home",delayed=True,text="Later",delay_minutes=1))
+        self.assertEqual(a.auto_due(self.db,1600),[])
+        a.auto_queue(self.db,1,3,"bc",2000)
+        self.assertEqual(a.auto_due(self.db,2060),[(1,3,"bc",2060)])
+        a.save_auto_settings(self.db,1,dict(section="home",delayed=True,text="Updated"))
+        self.assertEqual(a.auto_mode(self.db,1)["delay_minutes"],1)
+        with self.assertRaises(ValueError):
+            a.save_auto_settings(self.db,1,dict(section="home",delayed=True,text="Invalid",delay_minutes=0))
+        self.assertEqual(a.auto_mode(self.db,1)["delay_minutes"],1)
+
 if __name__=="__main__":
     unittest.main()

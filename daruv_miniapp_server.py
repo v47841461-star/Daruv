@@ -349,6 +349,65 @@ html,body{background:var(--page);min-height:100%;width:100%;overscroll-behavior-
 @media(prefers-reduced-transparency:reduce){.tabs,.mus{backdrop-filter:none;-webkit-backdrop-filter:none;background:#27323d}}
 html.lite .tabs,html.lite .mus{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;animation:none!important}}
+
+/* Daruv optical glass: graphite and silver from the existing logo, raspberry accents. */
+.aurora{background:radial-gradient(ellipse at 18% 0%,#68778666,transparent 58%),radial-gradient(ellipse at 94% 28%,#d73c7e38,transparent 46%),radial-gradient(ellipse at 20% 85%,#68829932,transparent 60%),linear-gradient(155deg,#202a33,#0d1218 70%)}
+.aurora i{display:block;filter:blur(18px);opacity:.55}
+.glass{background:linear-gradient(150deg,#dce8f22b 0%,#a7bacc0d 25%,#18222b69 65%,#a6bacf12 100%);border:1px solid #e6f4ff33;box-shadow:inset 0 1px 1px #fff5,inset 0 -1px 1px #b4cde52b,0 12px 30px #0004}
+#home-auto,.home-more,.sb,.pf{border-radius:34px}
+.card,.row{border-radius:27px}
+.home-brand img{width:58px;height:58px;border-radius:22px}
+.home-brand{gap:14px;margin-bottom:23px}
+.home-brand h1{font-size:35px}
+.home-head{padding:21px 19px 15px}
+.home-head h4{font-size:21px}
+.home-rows,.home-editor{padding-left:19px;padding-right:19px}
+#home-auto .auto-toggle{min-height:60px}
+.auto-toggle input{width:52px;height:32px;border-radius:30px;background:linear-gradient(150deg,#60708048,#131b24);box-shadow:inset 0 1px 3px #0006}
+.auto-toggle input:after{width:26px;height:26px}
+.auto-toggle input:checked:after{transform:translateX(20px)}
+.home-editor{padding-top:15px;padding-bottom:18px}
+#home-auto textarea,.auto-panel textarea,.auto-panel select{border-radius:21px;background:#0b141c50;box-shadow:inset 0 1px 5px #0003}
+.home-time{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 12px}
+.home-time label{margin:0;color:var(--t);font-size:13px;font-weight:600}
+.home-time select{width:auto;min-width:100px;border-radius:99px;font-size:14px;padding:9px 13px;background:linear-gradient(150deg,#d5e5f220,#70859712)}
+.home-time[hidden]{display:none}
+.home-actions{flex-direction:column;align-items:stretch;gap:6px;margin-top:12px}
+.home-save-status{text-align:center;min-height:15px}
+.btn,#home-save{border-radius:999px;min-height:49px;box-shadow:inset 0 1.5px 1px #ffe4ed70,inset 0 -2px 3px #8e1e4b40,0 6px 18px #dd336444}
+#home-save{width:100%;font-size:15px}
+.quick-row{min-height:67px;padding:12px 17px}
+.quick-icon{width:39px;height:39px;border-radius:50%}
+.tabs{height:var(--nav-h);border-radius:999px;border:1px solid #e4f3ff66;background:linear-gradient(150deg,#dbe6f24a,#8da1b31c 42%,#16222c8f);backdrop-filter:blur(28px) saturate(165%);-webkit-backdrop-filter:blur(28px) saturate(165%);box-shadow:inset 0 2px 2px #fff5,inset 0 -1px 2px #e6f5ff45,0 12px 35px #0007}
+.tabs .ind{border-radius:999px;background:linear-gradient(155deg,#f3f8ff55,#cfdeed19 52%,#8297ac26);border:1px solid #e9f4ff48;box-shadow:inset 0 1px 2px #fff6,0 3px 12px #0003;transition:transform .4s cubic-bezier(.2,.8,.2,1)}
+.shell{touch-action:pan-y}
+.shell>section.tab-arrive{animation:tab-arrive .32s cubic-bezier(.2,.8,.2,1) both}
+@keyframes tab-arrive{from{opacity:.55;transform:translateX(var(--tab-enter,12px))}to{opacity:1;transform:translateX(0)}}
+.ov{background:#060a11a6;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.sheet{border-radius:38px 38px 0 0;background:linear-gradient(145deg,#465563f5,#202b35fa 45%,#151d26fa)!important;box-shadow:inset 0 1px 2px #fff5,0 -10px 40px #0006}
+.sheet-done{border-radius:99px}
+.style-sheet-title{align-items:center}
+.style-sheet-title h3{font-size:24px}
+.style-heading-note{font-size:13px;color:var(--t2);line-height:1.45;margin:4px 0 14px}
+.style-source{padding:14px;border:1px solid #e9f3ff25;border-radius:25px;background:#0c141c35;margin-bottom:14px}
+.style-source label{display:block;font-size:12px;color:var(--t2);margin-bottom:7px}
+.style-source textarea{width:100%;min-height:70px;resize:vertical;font:inherit;font-size:16px;line-height:1.45;padding:11px 12px;background:#09121b60;border:1px solid #e2edfa27;border-radius:18px;color:var(--t)}
+.style-choices{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 16px}
+.style-choice{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-height:148px;padding:12px;border-radius:25px;color:var(--t);background:linear-gradient(150deg,#d7e8f229,#96a9b50c 60%,#121e2945);border:1px solid #e7f2ff30;box-shadow:inset 0 1px 1px #fff3,0 3px 10px #0002;transition:transform .2s ease,border-color .2s ease,background .2s ease}
+.style-choice:active{transform:scale(.97)}
+.style-choice[aria-pressed=true]{border-color:#ff8cbbab;background:linear-gradient(145deg,#df699e3b,#8d35551c 70%);box-shadow:inset 0 1px 1px #ffcfe75c,0 0 15px #f3548b19;color:#fff}
+.style-card-head{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;width:100%;line-height:1.2}
+.style-card-head .style-emoji{font-size:19px;flex:none}
+.style-bubble{font-size:12.5px;font-weight:450;line-height:1.45;background:#0d16235c;border:1px solid #e4edff1a;border-radius:14px 14px 5px 14px;padding:9px;white-space:pre-wrap;overflow-wrap:anywhere;width:100%;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.style-select-label{margin-top:auto;color:#ffd2e4;font-size:11.5px;font-weight:700;display:flex;align-items:center;gap:5px}
+.style-footer{position:sticky;bottom:0;padding:12px 0 2px;background:linear-gradient(0deg,#17212bf8 70%,#17212b00);z-index:2}
+.style-footer .btn{width:100%;margin:0}
+.style-footer .style-reset{margin-top:7px;width:100%;border:0;background:none;color:var(--t2);font:inherit;font-size:13px;min-height:40px}
+.style-result{font-size:14px;line-height:1.4;margin:0 0 9px;padding:12px;border-radius:19px;background:#182530eb;border:1px solid #cfe0ee22;max-height:120px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:360px){.style-choices{gap:7px}.style-choice{padding:9px;border-radius:21px}.style-card-head{font-size:12px}.home-head,.home-rows,.home-editor{padding-left:14px;padding-right:14px}}
+@media(prefers-reduced-transparency:reduce){.glass,.tabs{background:#28333d}.ov{backdrop-filter:none;-webkit-backdrop-filter:none}}
+@media(prefers-reduced-motion:reduce){.shell>section.tab-arrive{animation:none}}
+
 </style></head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i></div>
@@ -361,6 +420,7 @@ html.lite .tabs,html.lite .mus{backdrop-filter:blur(10px);-webkit-backdrop-filte
     <section class="glass home-more" aria-label="Инструменты">
       <button class="quick-row" data-auto-open="1"><span class="quick-icon" data-icon="sparkles" aria-hidden="true"></span><span class="quick-text"><b>Daruv AI и автоответы</b><small>Дополнительные настройки</small></span><span class="quick-chevron" data-icon="next" aria-hidden="true"></span></button>
       <button class="quick-row" id="home-style-open" data-style-open="1"><span class="quick-icon" data-icon="type" aria-hidden="true"></span><span class="quick-text"><b>Стиль сообщения</b><small id="home-style-label">Выбрать стиль без ИИ</small></span><span class="quick-chevron" data-icon="next" aria-hidden="true"></span></button>
+      <button class="quick-row" id="ui-sound" type="button" aria-pressed="false"><span class="quick-icon" data-icon="music" aria-hidden="true"></span><span class="quick-text"><b>Звуки интерфейса</b><small id="ui-sound-label">Выключены</small></span><span class="quick-chevron" aria-hidden="true">♪</span></button>
     </section>
   </section>
   <section id="p-cmd" class="hidden" aria-labelledby="cmd-title">
@@ -559,7 +619,7 @@ function showPlans(){var p=ME&&ME.prices;if(!p){api('/api/me').then(function(d){
 function buy(plan){if(PAYING)return;if(!tg||!tg.openInvoice){toast('Обнови Telegram, чтобы оплатить');return}PAYING=true;toast('Открываю оплату…');post('/api/invoice',{plan:plan}).then(function(d){try{tg.openInvoice(d.link,function(st){PAYING=false;if(st==='paid'){closeSheet();toast('Оплачено. Обновляю Plus…');var n=0,old=JSON.stringify(ME&&ME.plus);(function poll(){setTimeout(function(){api('/api/me').then(function(m){ME=m;if(TAB==='me')renderMe();if(JSON.stringify(m.plus)===old&&++n<6)poll()}).catch(function(){})},1500)})()}else if(st==='failed')toast('Оплата не прошла')})}catch(e){PAYING=false;toast('Не удалось открыть оплату')}}).catch(function(){PAYING=false;toast('Не удалось создать счёт')})}
 
 /* Navigation and accessible interactions. */
-function setTab(t){if(['home','cmd','chats','me'].indexOf(t)<0)return;TAB=t;['home','cmd','chats','me'].forEach(function(k,i){$('p-'+k).classList.toggle('hidden',k!==t);var b=document.querySelectorAll('#tabs button')[i];b.classList.toggle('on',k===t);if(k===t){b.setAttribute('aria-current','page');$('ind').style.transform='translateX('+i*100+'%)'}else b.removeAttribute('aria-current')});window.scrollTo(0,0);hap();if(t==='chats')loadChats();if(t==='me')loadMe();if(t==='home')loadHomeAuto()}
+function setTab(t){if(['home','cmd','chats','me'].indexOf(t)<0||t===TAB)return;var prev=['home','cmd','chats','me'].indexOf(TAB),next=['home','cmd','chats','me'].indexOf(t);TAB=t;['home','cmd','chats','me'].forEach(function(k,i){$('p-'+k).classList.toggle('hidden',k!==t);var b=document.querySelectorAll('#tabs button')[i];b.classList.toggle('on',k===t);if(k===t){b.setAttribute('aria-current','page');$('ind').style.transform='translateX('+i*100+'%)'}else b.removeAttribute('aria-current')});window.scrollTo(0,0);var pane=$('p-'+t);pane.style.setProperty('--tab-enter',next>prev?'16px':'-16px');pane.classList.remove('tab-arrive');void pane.offsetWidth;pane.classList.add('tab-arrive');uiFeedback();if(t==='chats')loadChats();if(t==='me')loadMe();if(t==='home')loadHomeAuto()}
 
 var AUTO_SEQ=0,AUTO_BUSY=false;
 var AUTO_STYLES={natural:'Естественный',anime:'Аниме',naruto:'Герой сёнэна',rough:'Резкий',bold:'Дерзкий',cute:'Милый',police:'Детектив',uncle:'Дядька',grandma:'Бабушка',teen:'Молодёжный',formal:'Деловой'};
@@ -652,7 +712,7 @@ document.querySelectorAll('[data-icon]').forEach(function(i){i.innerHTML=icon(i.
 try{if((navigator.deviceMemory&&navigator.deviceMemory<=2)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=2))document.documentElement.classList.add('lite')}catch(e){}
 try{tg.ready();tg.expand();tg.setHeaderColor('#10161b');tg.setBackgroundColor('#10161b');if(tg.setBottomBarColor)tg.setBottomBarColor('#10161b');tg.disableVerticalSwipes&&tg.disableVerticalSwipes();tg.BackButton.onClick(function(){if($('ov').firstChild)closeSheet();else closeChat()})}catch(e){}
 var HOME_SEQ=0;
-renderCmds();loadMe();syncStyleLabel();loadHomeAuto();
+renderCmds();loadMe();syncStyleLabel();loadHomeAuto();initUiGestures();
 function homeToggle(id,on,title,detail){
   return '<label class="auto-toggle" for="'+id+'"><span class="home-row-text"><strong>'+esc(title)+'</strong><small>'+esc(detail)+'</small></span><input type="checkbox" id="'+id+'" '+(on?'checked':'')+'></label>';
 }
@@ -664,55 +724,92 @@ function loadHomeAuto(){
     el.innerHTML='<div class="home-head"><h4>Автоответчик</h4><span class="home-state '+(active?'on':'')+'"><i></i><span>'+ (active?'Активен':'Выключен')+'</span></span></div>'+
       '<div class="home-rows">'+
       homeToggle('home-afk',d.afk,'Сейчас занят','Ручной режим AFK')+
-      homeToggle('home-inactive',m.inactive,'Когда меня нет','10 мин без исходящих сообщений')+
-      homeToggle('home-delay',m.delayed,'Не отвечаю 5 минут','Автоответ, если не написал в чат')+'</div>'+
-      '<div class="home-editor"><label for="home-text">Текст автоответа</label>'+autoArea('home-text',d.afk?d.afk_text:m.text,500,'Сейчас занят, отвечу позже.')+
+      homeToggle('home-inactive',m.inactive,'Когда меня нет','Нет исходящих сообщений 10 минут')+
+      homeToggle('home-delay',m.delayed,'Не отвечаю','Автоответ, если не написал в чат')+'</div>'+
+      '<div class="home-editor"><div class="home-time" id="home-time"><label for="home-minutes">Отвечать через</label><select id="home-minutes">'+[1,2,3,5,10,15,20,30,45,60].map(function(v){return '<option value="'+v+'" '+(v===Number(m.delay_minutes||5)?'selected':'')+'>'+v+' мин</option>'}).join('')+'</select></div><label for="home-text">Текст автоответа</label>'+autoArea('home-text',d.afk?d.afk_text:m.text,500,'Сейчас занят, отвечу позже.')+
       '<div class="home-actions"><span class="home-save-status" id="home-save-status" role="status">Настройки сохранены</span><button class="btn" id="home-save">Сохранить</button></div></div>';
-    var fields=['home-afk','home-inactive','home-delay','home-text'].map($);
+    var fields=['home-afk','home-inactive','home-delay','home-text','home-minutes'].map($);
     var b=$('home-save'),status=$('home-save-status');
-    function current(){return {section:'home',manual:fields[0].checked,inactive:fields[1].checked,delayed:fields[2].checked,text:fields[3].value}}
+    function current(){return {section:'home',manual:fields[0].checked,inactive:fields[1].checked,delayed:fields[2].checked,text:fields[3].value,delay_minutes:Number(fields[4].value)}}
     var saved=JSON.stringify(current());b.disabled=true;
-    function dirty(){var changed=JSON.stringify(current())!==saved;b.disabled=!changed;status.textContent=changed?'Есть изменения':'Настройки сохранены'}
+    function dirty(){var changed=JSON.stringify(current())!==saved;b.disabled=!changed;status.textContent=changed?'Есть изменения':'Настройки сохранены';$('home-time').hidden=!fields[2].checked}dirty();
     fields.forEach(function(f){f.addEventListener('input',dirty);f.addEventListener('change',dirty)});
     b.onclick=function(){
       var payload=current();b.disabled=true;fields.forEach(function(f){f.disabled=true});status.textContent='Сохраняю…';
-      post('/api/auto',payload).then(function(){if(req===HOME_SEQ){hap();toast('Сохранено');loadHomeAuto()}}).catch(function(){if(req!==HOME_SEQ)return;fields.forEach(function(f){f.disabled=false});b.disabled=false;status.textContent='Не удалось сохранить';toast('Попробуй ещё раз')})
+      post('/api/auto',payload).then(function(){if(req===HOME_SEQ){uiFeedback('success');toast('Сохранено');loadHomeAuto()}}).catch(function(){if(req!==HOME_SEQ)return;fields.forEach(function(f){f.disabled=false});b.disabled=false;status.textContent='Не удалось сохранить';toast('Попробуй ещё раз')})
     };
   }).catch(function(status){if(req!==HOME_SEQ)return;el.innerHTML='<div class="home-error"><h4>Автоответчик</h4><p class="mut">'+(status===403?'Доступно с Daruv Plus.':'Не удалось загрузить настройки.')+'</p><button class="btn ghost w" id="home-retry">'+(status===403?'Открыть Daruv Plus':'Повторить')+'</button></div>';$('home-retry').onclick=status===403?showPlans:loadHomeAuto})
 }
-function messageStyleChoices(){return {natural:'Обычный',soft:'Мягкий',casual:'Неформальный',formal:'Сдержанный',bright:'Эмоциональный',minimal:'Минималистичный'}}
+function messageStyleCatalog(){
+ return {natural:['Обычный','○'],funny:['Смешной','😂'],cute:['Милый','💕'],confident:['Уверенный','😎'],cold:['Холодный','🧊'],kind:['Добрый','🫶'],smart:['Умный','🧠'],beautiful:['Красивый','✨'],bold:['Дерзкий','🔥'],lazy:['Ленивый','💤'],gentle:['Нежный','🌸']};
+}
+function messageStyle(raw,key){
+ if(!raw)return '';
+ var s=String(raw).trim(); if(!s||key==='natural')return s;
+ var flat=s.replace(/[ \t]+/g,' '),lower=flat.charAt(0).toLowerCase()+flat.slice(1),upper=flat.charAt(0).toUpperCase()+flat.slice(1);
+ var end=function(t){return /[.!?…]$/.test(t)?t:t+'.'}, bare=function(t){return t.replace(/[.!?…]+$/,'')};
+ switch(key){
+  case 'funny':return bare(upper)+' 😅😂';
+  case 'cute':return bare(lower)+' 💕';
+  case 'confident':return end(upper.replace(/!+/g,'!'))+' 😎';
+  case 'cold':return end(upper.replace(/!+/g,'.').replace(/\.{2,}/g,'.'));
+  case 'kind':return end(upper)+' 🫶';
+  case 'smart':return end(upper.replace(/\s+([,.;!?])/g,'$1').replace(/!{2,}/g,'!'));
+  case 'beautiful':return '✦ '+bare(upper)+' ✨';
+  case 'bold':return bare(upper)+'! 🔥';
+  case 'lazy':return bare(lower.replace(/!+/g,''))+'… 💤';
+  case 'gentle':return bare(lower)+'… 🌸';
+  default:return s;
+ }
+}
+function messageStyleChoices(){var c=messageStyleCatalog(),r={};Object.keys(c).forEach(function(k){r[k]=c[k][0]});return r}
 function savedMessageStyle(){
-  var key='natural';try{key=localStorage.getItem('daruv_message_style')||'natural'}catch(e){}
-  return messageStyleChoices()[key]?key:'natural';
+ var key='natural';try{key=localStorage.getItem('daruv_message_style')||'natural'}catch(e){}
+ var old={soft:'gentle',casual:'lazy',formal:'smart',bright:'beautiful',minimal:'cold'};key=old[key]||key;
+ return messageStyleChoices()[key]?key:'natural';
 }
 function syncStyleLabel(){var el=$('home-style-label');if(el)el.textContent=messageStyleChoices()[savedMessageStyle()]+' · без ИИ'}
 function openMessageStyle(){
-  var choices=messageStyleChoices(),style=savedMessageStyle();
-  sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button class="sheet-done" data-close="1">Готово</button></div><div class="mut">Выбери стиль. Текст обрабатывается на устройстве.</div><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return '<button class="style-choice" data-style-choice="'+k+'" aria-pressed="'+(k===style)+'">'+esc(choices[k])+'</button>'}).join('')+'</div><div class="auto-panel style-editor"><label for="style-input">Твоё сообщение</label>'+autoArea('style-input','',2000,'Напиши сообщение…')+'<label for="style-output">Предпросмотр</label><div class="auto-result" id="style-output" role="status">Здесь будет результат</div><button class="btn w" id="style-copy">'+icon('copy',17)+' Скопировать</button></div>');
-  var result='',buttons=Array.from($('style-choices').querySelectorAll('button'));
-  function update(){
-    result=messageStyle($('style-input').value.trim(),style);
-    $('style-output').textContent=result||'Здесь будет результат';
-    $('style-copy').disabled=!result;
-    buttons.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.styleChoice===style))});
-  }
-  buttons.forEach(function(b){b.onclick=function(){style=b.dataset.styleChoice;try{localStorage.setItem('daruv_message_style',style)}catch(e){}syncStyleLabel();hap();update()}});
-  $('style-input').oninput=update;
-  $('style-copy').onclick=function(){if(result)copy(result,this)};
-  update();
+ var choices=messageStyleCatalog(),style=savedMessageStyle(),example='привет! я немного занят, отвечу позже.';
+ sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button class="sheet-done" data-close="1">Готово</button></div><p class="style-heading-note">Сравни стили на одном сообщении. Напиши свой текст — примеры изменятся сразу. Без ИИ.</p><div class="style-source"><label for="style-input">Твоё сообщение</label>'+autoArea('style-input','',2000,example)+'</div><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return '<button type="button" class="style-choice" data-style-choice="'+k+'" aria-pressed="'+(k===style)+'"><span class="style-card-head"><span class="style-emoji" aria-hidden="true">'+choices[k][1]+'</span>'+esc(choices[k][0])+'</span><span class="style-bubble"></span><span class="style-select-label"></span></button>'}).join('')+'</div><div class="style-footer"><div id="style-output" class="style-result" role="status"></div><button class="btn w" id="style-copy">'+icon('copy',17)+' Скопировать сообщение</button><button type="button" class="style-reset" id="style-reset">Убрать стиль</button></div>');
+ var result='',buttons=Array.from($('style-choices').querySelectorAll('button'));
+ function update(){
+   var raw=$('style-input').value.trim(),source=raw||example;result=messageStyle(source,style);
+   $('style-output').textContent=result;
+   $('style-copy').disabled=!raw;
+   buttons.forEach(function(b){var k=b.dataset.styleChoice,on=k===style;b.setAttribute('aria-pressed',String(on));b.querySelector('.style-bubble').textContent=messageStyle(source,k);b.querySelector('.style-select-label').textContent=on?'✓ Выбран':'Выбрать →'});
+ }
+ function choose(k){style=k;try{localStorage.setItem('daruv_message_style',style)}catch(e){}syncStyleLabel();uiFeedback();update()}
+ buttons.forEach(function(b){b.onclick=function(){choose(b.dataset.styleChoice)}});
+ $('style-input').oninput=update;
+ $('style-copy').onclick=function(){if(!$('style-copy').disabled&&result){uiFeedback('success');copy(result,this)}};
+ $('style-reset').onclick=function(){choose('natural')};
+ update();
 }
-function messageStyle(raw,key){
-  if(!raw)return '';
-  if(key==='natural')return raw;
-  if(key==='minimal')return raw.replace(/[ 	]+/g,' ').replace(/ *\n */g,'\n');
-  if(key==='casual')return raw.charAt(0).toLowerCase()+raw.slice(1).replace(/\.$/,'');
-  if(key==='soft')return raw+' ♡';
-  if(key==='bright')return raw+' ✨';
-  if(key==='formal'){var t=raw.charAt(0).toUpperCase()+raw.slice(1);return /[.!?…]$/.test(t)?t:t+'.'}
-  return raw;
+function uiSoundEnabled(){try{return localStorage.getItem('daruv_ui_sound')==='1'}catch(e){return false}}
+function uiFeedback(kind){
+ hap(kind==='success'?'medium':'light');if(!uiSoundEnabled())return;
+ try{
+   var Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;
+   var ctx=uiFeedback.ctx||(uiFeedback.ctx=new Audio());if(ctx.state==='suspended')ctx.resume().catch(function(){});
+   var osc=ctx.createOscillator(),gain=ctx.createGain(),t=ctx.currentTime;
+   osc.type='sine';osc.frequency.setValueAtTime(kind==='success'?740:490,t);osc.frequency.exponentialRampToValueAtTime(kind==='success'?980:360,t+.08);
+   gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.055,t+.012);gain.gain.exponentialRampToValueAtTime(.0001,t+.11);
+   osc.connect(gain);gain.connect(ctx.destination);osc.start(t);osc.stop(t+.12);osc.onended=function(){osc.disconnect();gain.disconnect()};
+ }catch(e){}
 }
-
-
+function initUiGestures(){
+ var sound=$('ui-sound'),label=$('ui-sound-label');function syncSound(){var on=uiSoundEnabled();sound.setAttribute('aria-pressed',String(on));label.textContent=on?'Включены':'Выключены'}syncSound();
+ sound.onclick=function(){try{localStorage.setItem('daruv_ui_sound',uiSoundEnabled()?'0':'1')}catch(e){}syncSound();uiFeedback()};
+ var start=null,order=['home','cmd','chats','me'],shell=$('shell');
+ shell.addEventListener('touchstart',function(e){start=null;if(e.touches.length!==1||shell.inert||e.target.closest('button,input,textarea,select,a,label,video,audio,[contenteditable]')||$('ov').firstChild)return;var p=e.touches[0];if(p.clientX<22||p.clientX>window.innerWidth-22)return;start={x:p.clientX,y:p.clientY,t:Date.now()}},{passive:true});
+ shell.addEventListener('touchend',function(e){if(!start)return;var p=e.changedTouches[0],dx=p.clientX-start.x,dy=p.clientY-start.y,dt=Date.now()-start.t;start=null;if(dt>650||Math.abs(dx)<64||Math.abs(dx)<Math.abs(dy)*1.7)return;var index=order.indexOf(TAB)+(dx<0?1:-1);if(order[index])setTab(order[index])},{passive:true});
+ shell.addEventListener('touchcancel',function(){start=null},{passive:true});
+ var sheetStart=null,overlay=$('ov');
+ overlay.addEventListener('touchstart',function(e){sheetStart=null;var panel=e.target.closest('.sheet');if(!panel||panel.scrollTop>0||e.touches.length!==1||e.target.closest('button,input,textarea,select,a'))return;var p=e.touches[0];if(p.clientY-panel.getBoundingClientRect().top>62)return;sheetStart={x:p.clientX,y:p.clientY,t:Date.now()}},{passive:true});
+ overlay.addEventListener('touchend',function(e){if(!sheetStart)return;var p=e.changedTouches[0],dy=p.clientY-sheetStart.y,dx=p.clientX-sheetStart.x,dt=Date.now()-sheetStart.t;sheetStart=null;if(dt<750&&dy>75&&dy>Math.abs(dx)*1.6)closeSheet()},{passive:true});
+ overlay.addEventListener('touchcancel',function(){sheetStart=null},{passive:true});
+}
 
 </script></body></html>
 """
