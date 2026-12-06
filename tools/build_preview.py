@@ -39,8 +39,7 @@ const messages=[{id:1,ts:now-1800,k:'text',f:null,t:'Привет! Посмот�
  {id:3,ts:now-1200,k:'text',f:null,t:'Это пример удалённого сообщения.',o:false,d:true,e:false},
  {id:4,ts:now-600,k:'text',f:null,t:'А это изменённое сообщение. Данные в этом превью вымышлены.',o:false,d:false,e:true}];
 let lastBackup=now-3600;
-const auto={afk:false,afk_text:'',greet:'',night:false,start:23,end:8,tz:3,night_text:'',rules:[],ai:{allowed:false,style:'natural',instructions:'',chat_id:0},consent:'',chats:chats.map(c=>({id:String(c.id),name:c.name})),ready:true,model:'deepseek-v4-flash',remaining:20};
-const copy=value=>JSON.parse(JSON.stringify(value));
+const auto={afk:false,afk_text:'',mode:{text:'',delayed:false}};
 const response=(data,status=200)=>Promise.resolve(new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}}));
 function note(text){const n=document.getElementById('preview-notice');if(n)n.textContent=text;if(typeof window.toast==='function')window.toast(text)}
 function stats(){return {users:users.length,connected:3,plus:users.filter(u=>u.plus.state!=='none').length,stars:498}}
@@ -48,17 +47,8 @@ window.fetch=function(input,options){
  const url=new URL(typeof input==='string'?input:input.url,'https://offline-preview.invalid'),path=url.pathname;
  let body={};try{body=JSON.parse(options&&options.body||'{}')}catch(e){}
  if(path==='/api/me')return response(me);
- if(path==='/api/auto'||path==='/api/ai/test'){
-  if(me.plus.state==='none')return response({error:'plus'},403);
-  if(path==='/api/ai/test'){
-   if(!auto.ai.allowed)return response({error:'consent',message:'Сначала сохрани разрешение AI.'},403);
-   auto.remaining=Math.max(0,auto.remaining-1);return response({answer:'Это демонстрационный ответ Daruv AI. Реальный запрос не отправлен.',remaining:auto.remaining});
-  }
-  if(body.section==='afk'){auto.afk=!!body.enabled;auto.afk_text=body.text}
-  if(body.section==='greet')auto.greet=body.text;
-  if(body.section==='night'){auto.night=!!body.enabled;auto.start=body.start;auto.end=body.end;auto.tz=body.tz;auto.night_text=body.text}
-  if(body.section==='rules')auto.rules=body.rules;
-  if(body.section==='ai'){auto.ai={allowed:!!body.allowed,style:body.style,instructions:body.instructions,chat_id:body.allowed?Number(body.chat_id):0}}
+ if(path==='/api/auto'){
+  if(body.section==='home')auto.mode={text:body.text,delayed:!!body.text.trim()};
   return response(auto);
  }
  if(path==='/api/chats')return response({locked:me.plus.state==='none',chats:me.plus.state==='none'?[]:chats});

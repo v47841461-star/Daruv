@@ -131,26 +131,20 @@ class MiniAppStorageIntegrationTests(unittest.TestCase):
         self.assertFalse(status["needs_backup"])
         self.assertEqual(self.request("/api/admin/backup?name=../daruv.db", uid=self.app.ADMIN_ID)[0], 400)
 
-    def test_auto_settings_require_plus_and_are_owner_scoped(self):
+    def test_text_replies_are_free_and_owner_scoped(self):
         self.assertEqual(self.request("/api/auto")[0], 401)
-        self.assertEqual(self.request("/api/auto", uid=456)[0], 403)
-        self.assertEqual(self.request("/api/auto", uid=456, body={"section":"afk","enabled":True})[0], 403)
-        code, initial = self.request("/api/auto", uid=123)
+        code, result = self.request("/api/auto", uid=456, body={"section":"home", "text":"Скоро вернусь"})
         self.assertEqual(code, 200)
-        self.assertFalse(initial["ai"]["allowed"])
-        code, result = self.request("/api/auto", uid=123, body={"section":"greet","text":"Hello"})
-        self.assertEqual(code, 200)
-        self.assertEqual(result["greet"], "Hello")
-        self.assertEqual(self.request("/api/auto", uid=self.app.ADMIN_ID)[1]["greet"], "")
-        self.assertEqual(self.request("/api/ai/test", uid=123, body={"text":"Hello"})[0], 403)
-        self.assertEqual(self.request("/api/auto", uid=123, body={"section":"ai","allowed":True,"style":"natural","chat_id":999})[0], 400)
+        self.assertTrue(result["mode"]["delayed"])
+        self.assertEqual(result["mode"]["delay_minutes"], 5)
+        self.assertFalse(self.request("/api/auto", uid=123)[1]["mode"]["delayed"])
+        self.assertFalse(self.request("/api/auto", uid=456, body={"section":"home", "text":" "})[1]["mode"]["delayed"])
 
-    def test_ai_preview_is_private_and_provider_is_mocked(self):
-        self.assertEqual(self.request("/api/auto", uid=123, body={"section":"ai","allowed":True,"style":"cute","chat_id":0})[0], 200)
-        with mock.patch.object(daruv_ai,"configured",return_value=True), mock.patch.object(daruv_ai,"complete",return_value="Mock reply") as provider:
-            code, result = self.request("/api/ai/test", uid=123, body={"text":"Hello","style":"cute","instructions":"Short"})
-        self.assertEqual((code,result["answer"],result["remaining"]),(200,"Mock reply",19))
-        provider.assert_called_once_with("Hello","auto","cute","Short")
+    def test_retired_ai_routes_never_call_provider(self):
+        with mock.patch.object(daruv_ai,"complete") as provider:
+            self.assertEqual(self.request("/api/auto", uid=123, body={"section":"ai","allowed":True})[0],400)
+            self.assertEqual(self.request("/api/ai/test", uid=123, body={"text":"Hello"})[0],404)
+            provider.assert_not_called()
 
     def test_seasonal_admin_route_is_removed(self):
         self.assertEqual(self.request("/api/admin/theme", uid=self.app.ADMIN_ID, body={"ny": True})[0], 404)

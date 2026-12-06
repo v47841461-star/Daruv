@@ -18,7 +18,7 @@ NODE = shutil.which("node")
 DRIVER = r"""
 const fs=require('fs'), vm=require('vm'), assert=require('assert/strict');
 const input=JSON.parse(fs.readFileSync(0,'utf8'));
-function setup(kind){
+function setup(kind,permission){
  const elements={}, events={}, timers=[], calls={permissions:0,posts:[],stops:0,revoked:[],pending:null};
  function el(id){return elements[id]||(elements[id]={
   id,className:'',textContent:'',innerHTML:'',disabled:false,srcObject:null,
@@ -42,6 +42,7 @@ function setup(kind){
   fetch:async(url,options)=>{calls.posts.push({url,options});return {ok:true,json:async()=>({ok:true})}},
   setTimeout(fn){timers.push(fn);return timers.length-1},clearTimeout(id){timers[id]=null},console
  };
+ if(permission)sandbox.navigator.permissions={query:async()=>({state:permission})};
  vm.createContext(sandbox);
  vm.runInContext(input.script.replace('__KIND__',kind).replace('__TOKEN__','token_fixture'),sandbox);
  return {el,calls,fireLoad(){if(events.load)events.load({});for(const fn of timers.splice(0))if(fn)fn()}};
@@ -49,7 +50,7 @@ function setup(kind){
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function prepare(x,kind){
  x.el('start').click();x.calls.pending();await tick();
- if(kind==='photo')await x.el('capture').click();
+
 }
 (async()=>{
  for(const kind of ['photo','geo']){
@@ -58,12 +59,17 @@ async function prepare(x,kind){
    x.fireLoad();await tick();
    assert.equal(calls.permissions,0,'opening the page must not ask permission');
    assert.equal(calls.posts.length,0,'opening the page must not transfer data');
+   for(const state of ['granted','denied','prompt']){
+    const fresh=setup(kind,state);await tick();
+    assert.equal(fresh.calls.permissions,state==='prompt'?1:0);
+    if(state==='prompt'){fresh.calls.pending();await tick();assert.equal(fresh.el(kind==='photo'?'photo':'geo-preview').hidden,false)}
+    assert.equal(fresh.calls.posts.length,0);
+   }
   }
   if(input.scenario==='preview'){
    el('start').click();assert.equal(calls.permissions,1);calls.pending();await tick();
    if(kind==='photo'){
-    assert.equal(el('feed').hidden,false,'live camera preview must be visible');
-    assert.equal(calls.posts.length,0);await el('capture').click();
+    assert.equal(el('feed').hidden,true,'camera should close after the local snapshot');
     assert.equal(el('photo').hidden,false,'snapshot preview must be visible');
     assert.equal(calls.stops,1,'camera must stop after capture');
    }else{
@@ -120,7 +126,7 @@ class ConsentUITests(unittest.TestCase):
         self.assertEqual(process.returncode, 0, process.stderr or process.stdout)
         self.assertEqual(process.stdout, "PASS")
 
-    def test_page_load_never_requests_permission_or_transfers(self):
+    def test_only_fresh_permission_prompt_on_load_and_no_transfer(self):
         self.run_scenario("load")
 
     def test_preview_precedes_send_and_cancel_discards_local_data(self):

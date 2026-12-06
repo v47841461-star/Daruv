@@ -54,6 +54,8 @@ def run():
             return request_route.fulfill(body=markup, content_type="text/html")
         if path == "/api/me":
             data = me
+        elif path == "/api/auto":
+            data = {"afk": False, "mode": {"text": "", "delayed": False}}
         elif path == "/api/chats":
             data = {"locked": False, "chats": chats}
         elif path == "/api/chat":
@@ -101,6 +103,18 @@ def run():
         page = context.new_page()
         page.on("pageerror", lambda exc: failures.append(str(exc)))
         page.goto("https://daruv.test/", wait_until="networkidle")
+        page.locator("#open-reply").click()
+        page.locator("#home-text").fill("Скоро вернусь")
+        page.locator("#home-save").click()
+        page.locator("#home-text").wait_for(state="detached")
+        dock = page.locator("#tabs").bounding_box()
+        x, y = dock["x"] + dock["width"] / 6, dock["y"] + dock["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + dock["width"] / 3, y, steps=8)
+        page.mouse.up()
+        page.locator('#tabs [data-t="chats"][aria-current="page"]').wait_for()
+        page.locator('#tabs [data-t="home"]').click()
         page.locator(".card").first.wait_for()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Horizontal overflow at 390px"
         page.screenshot(path=str(OUTPUT / "commands-mobile.png"), full_page=False)
@@ -146,7 +160,7 @@ def run():
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Admin horizontal overflow"
         page.locator("#aback").click()
 
-        page.locator('#tabs [data-t="cmd"]').click()
+        page.locator('#tabs [data-t="home"]').click()
         page.set_viewport_size({"width": 320, "height": 700})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Horizontal overflow at 320px"
         page.locator("#q").fill(".fake")

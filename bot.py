@@ -2190,8 +2190,8 @@ def build_commands_plus(has_plus: bool) -> tuple[str, InlineKeyboardMarkup]:
         "<b>Автоответы и планирование</b>\n"
         "<blockquote expandable><code>.later 10m текст</code> · <code>.remind 30m текст</code>\n"
         "<code>.tpl</code> · <code>.bday 25.12</code></blockquote>\n"
-        "<b>Автоответчик и Daruv AI</b>\n"
-        "<blockquote>Настройки — на главном экране Mini App. AI отвечает только в выбранном чате после согласия собеседника.</blockquote>\n"
+        "<b>Автоответчик</b>\n"
+        "<blockquote>Главная → Автоответчик. Сохрани текст, и Daruv отправит его через 5 минут без твоего ответа.</blockquote>\n"
         "<b>Текст и медиа</b>\n"
         "<blockquote expandable><code>.tr en</code> · <code>.tts текст</code> · <code>.stt</code>\n"
         "<code>.calc 2+2</code> · <code>.qr текст</code>\n"
@@ -5313,151 +5313,24 @@ def _pk_count(owner_id: int, chat_id: int, mine: int) -> None:
     db.conn.commit()
 
 
-async def handle_ai_command(
-    bot: Bot, message: Message, owner_id: int, bc_id: str, chat_id: int, name: str, arg: str
-) -> None:
-    if not db.has_plus(owner_id):
-        return
-    cfg = daruv_ai.settings(db.conn, owner_id)
-    if name == "ai" and arg.lower() == "off":
-        daruv_ai.save_auto_settings(db.conn, owner_id, {
-            "section": "ai", "allowed": cfg["allowed"], "style": cfg["style"],
-            "instructions": cfg["instructions"], "chat_id": 0,
-        })
-        await _pk_dm(bot, owner_id, "Daruv AI: автоответы выключены.")
-        return
-    if not cfg["allowed"]:
-        await _pk_dm(bot, owner_id, "✦ Включи Daruv AI в Mini App: Профиль → Автоответчик. Там же информация об обработке текста.")
-        return
-    if name == "ai" and arg.lower() == "on":
-        if chat_id <= 0 or getattr(message.chat, "type", "private") != "private":
-            await _pk_dm(bot, owner_id, "AI-автоответчик доступен только в личной переписке.")
-            return
-        db.upsert_peer(owner_id, chat_id, getattr(message.chat, "username", None) or "",
-                       getattr(message.chat, "full_name", None) or "")
-        daruv_ai.save_auto_settings(db.conn, owner_id, {
-            "section": "ai", "allowed": True, "style": cfg["style"],
-            "instructions": cfg["instructions"], "chat_id": chat_id,
-        })
-        await _pk_dm(bot, owner_id, "AI-автоответчик выбран для этого чата. Он начнёт отвечать после согласия собеседника.")
-        return
-    mode, style = name, cfg["style"]
-    if name.startswith("ai_"):
-        mode, style = "rewrite", name[3:]
-    if mode == "rewrite" and name == "rewrite":
-        parts = arg.split(maxsplit=1)
-        if parts and parts[0].lower() in daruv_ai.STYLES:
-            style, arg = parts[0].lower(), parts[1] if len(parts) > 1 else ""
-    peer_text = False
-    if not arg:
-        rep = message.reply_to_message
-        if rep and not getattr(rep, "has_protected_content", False):
-            author = getattr(rep, "from_user", None)
-            if author and (author.id == owner_id or daruv_ai.consent(db.conn, owner_id, chat_id) == "accepted"):
-                arg = rep.text or rep.caption or ""
-                peer_text = author.id != owner_id
-    if not arg or len(arg) > daruv_ai.MAX_INPUT:
-        await _pk_dm(bot, owner_id, "Daruv AI: напиши текст до 2000 символов после команды или ответь на своё сообщение. Для текста собеседника нужно его согласие.")
-        return
-    try:
-        daruv_ai.reserve(db.conn, owner_id)
-        result = await asyncio.to_thread(daruv_ai.complete, arg, mode, style, cfg["instructions"])
-        if (not db.has_plus(owner_id) or not daruv_ai.settings(db.conn, owner_id)["allowed"] or
-                (peer_text and daruv_ai.consent(db.conn, owner_id, chat_id) != "accepted")):
-            return
-        # A manually triggered rewrite is a user-selected text; the AI answer is marked.
-        label = "✦ Daruv AI\n" if mode == "ai" else ""
-        await _pk_say(bot, bc_id, chat_id, html.escape(label + result))
-    except daruv_ai.AIError as exc:
-        await _pk_dm(bot, owner_id, html.escape(str(exc)))
-    except Exception:
-        await _pk_dm(bot, owner_id, "Daruv AI: запрос не завершён.")
-
-
-async def ai_peer_control(bot: Bot, message: Message, owner_id: int, bc_id: str, chat_id: int, content: str) -> bool:
-    """Only the other participant can grant/revoke consent. Never forward a consent message."""
-    sender = message.from_user
-    if chat_id <= 0 or sender.id != chat_id or getattr(sender, "is_bot", False):
-        return False
-    state = daruv_ai.consent(db.conn, owner_id, chat_id)
-    word = (content or "").strip().casefold()
-    if word in ("ai стоп", "ии стоп") and state:
-        daruv_ai.set_consent(db.conn, owner_id, chat_id, "denied")
-        await _pk_say(bot, bc_id, chat_id, "Daruv AI: автоответы в этом чате отключены.")
-        return True
-    cfg = daruv_ai.settings(db.conn, owner_id)
-    if not cfg["allowed"] or cfg["chat_id"] != chat_id:
-        return False
-    if word in ("ai согласен", "ии согласен", "ai согласна", "ии согласна") and state in ("pending", "denied"):
-        daruv_ai.set_consent(db.conn, owner_id, chat_id, "accepted")
-        await _pk_say(bot, bc_id, chat_id, "Daruv AI: автоответы разрешены. Отключить: AI стоп.")
-        return True
-    if not state and daruv_ai.configured():
-        daruv_ai.set_consent(db.conn, owner_id, chat_id, "pending")
-        try:
-            await _pk_say(bot, bc_id, chat_id, "✦ Daruv AI — автоматический помощник. Для ответа текст нового сообщения передаётся внешнему AI-сервису ai-funpay.ru. Без истории чата. Если согласны, напишите «AI согласен». Отключить: «AI стоп».")
-        except Exception:
-            db.conn.execute("DELETE FROM daruv_ai_consent WHERE owner_id=? AND chat_id=? AND state='pending'", (owner_id,chat_id))
-            db.conn.commit()
-            raise
-        return True
-    return False
-
-
-def _ai_auto_chat(owner_id: int, chat_id: int) -> bool:
-    if chat_id <= 0 or not daruv_ai.configured():
-        return False
-    cfg = daruv_ai.settings(db.conn, owner_id)
-    return (cfg["allowed"] and cfg["chat_id"] == chat_id and
-            daruv_ai.consent(db.conn, owner_id, chat_id) == "accepted")
-
-
 async def pack_on_peer_message(
     bot: Bot, message: Message, owner_id: int, bc_id: str, chat_id: int, ctype: str, content: str
 ) -> None:
     sender = message.from_user
     if not sender or getattr(message, "sender_business_bot", None) or getattr(sender, "is_bot", False):
         return
-    _pk_count(owner_id, chat_id, mine=0)
-    if ctype == "text" and await ai_peer_control(bot, message, owner_id, bc_id, chat_id, content):
-        return
-    # AFK takes priority over ordinary replies, after consent commands.
-    afk_row = db.get_afk(owner_id)
+    plus = db.has_plus(owner_id)
+    if plus:
+        _pk_count(owner_id, chat_id, mine=0)
+    afk_row = db.get_afk(owner_id) if plus else None
     if afk_row:
         if _pk_cooldown(("afk", owner_id, chat_id), 60.0):
             with suppress(Exception):
                 await _pk_say(bot, bc_id, chat_id, html.escape(afk_row["reason"] or daruv_ai.DEFAULT_AUTO_TEXT))
         return
-    # A configured AI chat is separate from the standard text auto-reply.
-    # AI still requires the owner's opt-in and explicit peer consent.
-    if sender and sender.id == chat_id and _ai_auto_chat(owner_id, chat_id):
-        low = (content or "").lower() if ctype == "text" else ""
-        if not low or len(content) > daruv_ai.MAX_INPUT or getattr(message, "has_protected_content", False):
-            return
-        cfg = daruv_ai.settings(db.conn, owner_id)
-        if not cfg["allowed"] or cfg["chat_id"] != chat_id or sender.id != chat_id or chat_id <= 0:
-            return
-        if daruv_ai.consent(db.conn, owner_id, chat_id) != "accepted":
-            return
-        if not daruv_ai.configured() or not _pk_cooldown(("ai_auto", owner_id, chat_id), 60.0):
-            return
-        try:
-            daruv_ai.reserve(db.conn, owner_id)
-            answer = await asyncio.to_thread(daruv_ai.complete,content,"auto",cfg["style"],cfg["instructions"])
-            if (not db.has_plus(owner_id) or daruv_ai.settings(db.conn,owner_id) != cfg or
-                    daruv_ai.consent(db.conn,owner_id,chat_id) != "accepted" or
-                    db.get_mute(owner_id,chat_id) or db.get_afk(owner_id)):
-                return
-            await _pk_say(bot,bc_id,chat_id,html.escape("✦ Daruv AI · автоответ\n"+answer+"\nОтключить: AI стоп"),reply_to=message.message_id)
-        except daruv_ai.AIError:
-            pass
-        except Exception:
-            logger.info("Daruv AI auto-reply skipped")
-        return
-    # Standard replies remain local and do not send text to an AI service.
     mode = daruv_ai.auto_mode(db.conn, owner_id)
     if chat_id > 0 and sender.id == chat_id:
-        if daruv_ai.auto_is_inactive(db.conn, owner_id, mode):
+        if plus and daruv_ai.auto_is_inactive(db.conn, owner_id, mode):
             if daruv_ai.auto_queue(db.conn, owner_id, chat_id, bc_id, immediate=True):
                 with suppress(Exception):
                     await _pk_say(bot, bc_id, chat_id, html.escape(mode["text"]))
@@ -5465,7 +5338,9 @@ async def pack_on_peer_message(
         if mode["delayed"]:
             daruv_ai.auto_queue(db.conn, owner_id, chat_id, bc_id)
             return
-    # Keyword, first greeting, night schedule, AI: at most one answer.
+    if not plus:
+        return
+    # Keyword, first greeting, night schedule: at most one answer.
     low = (content or "").lower() if ctype == "text" else ""
     if low:
         for row in db.conn.execute("SELECT keyword, reply FROM pk_autoreply WHERE owner_id=? ORDER BY length(keyword) DESC, keyword", (owner_id,)).fetchall():
@@ -5517,14 +5392,9 @@ async def pack_scheduler_loop(bot: Bot) -> None:
             for uid, chat_id, bc_id, due_ts in daruv_ai.auto_due(db.conn, now):
                 mode = daruv_ai.auto_mode(db.conn, uid)
                 owner = db.get_user(uid)
-                valid = (mode["delayed"] and db.has_plus(uid) and owner and
+                valid = (mode["delayed"] and owner and
                          owner["business_connection_id"] == bc_id and not db.get_mute(uid,chat_id)
-                         and not db.get_afk(uid))
-                if _ai_auto_chat(uid, chat_id):
-                    # A queued generic reply from before enabling AI must not also be sent.
-                    with db.conn:
-                        db.conn.execute("DELETE FROM daruv_auto_pending WHERE owner_id=? AND chat_id=? AND due_ts=? AND sent=0", (uid,chat_id,due_ts))
-                    continue
+                         and not (db.has_plus(uid) and db.get_afk(uid)))
                 if not daruv_ai.auto_claim(db.conn, uid, chat_id, due_ts):
                     continue
                 if valid:
@@ -5706,10 +5576,6 @@ async def handle_pack_command(
     note = lambda text, delay=4.0: _pk_note(bot, bc_id, chat_id, text, delay)  # noqa: E731
     now = int(time.time())
 
-    if name in ("ai", "fix", "rewrite") or name.startswith("ai_"):
-        await handle_ai_command(bot, message, owner_id, bc_id, chat_id, name, arg)
-        return
-
     # ===== .photo / .geo — одноразовые ссылки с явным согласием получателя (только Plus) =====
     if name in ("photo", "geo"):
         kind = name
@@ -5735,38 +5601,8 @@ async def handle_pack_command(
         db.conn.commit()
         share_url = MINIAPP_URL.rstrip("/") + f"/{kind}/{token}"
 
-        if kind == "photo":
-            # Случайные фразы — ссылка ведёт на страницу Daruv, где получатель
-            # заранее видит, что селфи будет отправлено создателю ссылки.
-            share_lines = [
-                ("Это не ты случайно? 😂 Хочу кое-что тебе показать… ", "Открыть фото-пранк"),
-                ("Ахах, у меня для тебя кое-что есть 😭 ", "Посмотреть"),
-                ("Неожиданный сюрприз от Daruv 👀 ", "Открыть"),
-                ("Секунду, глянь одну штуку 😂 ", "Посмотреть фото-пранк"),
-                ("Я такое впервые вижу 💀 ", "Открыть ссылку"),
-                ("Держи маленький сюрприз 🤣 ", "Посмотреть"),
-                ("Проверим одну забавную штуку? 😈 ", "Открыть фото"),
-                ("У меня есть кое-что интересное для тебя 👀 ", "Перейти"),
-                ("Только не удивляйся 😂 ", "Открыть сюрприз"),
-                ("Готов(а) к маленькому пранку? 😅 ", "Посмотреть"),
-            ]
-            lead, link_label = random.choice(share_lines)
-        else:
-            # Короткие игровые фразы в чате; страница до системного запроса
-            # прямо сообщает, что точная геопозиция уйдёт создателю ссылки.
-            share_lines = [
-                ("Это ты сейчас там? 👀 ", "Проверить"),
-                ("Ты реально сейчас здесь? 😳 ", "Сверить место"),
-                ("Погоди, это твоя геометка? 😂 ", "Посмотреть"),
-                ("Кажется, я угадал, где ты 👀 ", "Проверить точку"),
-                ("А ты точно в этом городе? 🤔 ", "Сверить"),
-                ("Глянь, что покажет карта 📍 ", "Открыть"),
-                ("Это место тебе знакомо? 😅 ", "Проверить"),
-                ("У меня есть догадка насчёт твоего города 👀 ", "Посмотреть"),
-                ("Сверим, где ты сейчас? 😂 ", "Сверить место"),
-                ("Проверь, правильно ли определилась точка 📍 ", "Проверить"),
-            ]
-            lead, link_label = random.choice(share_lines)
+        lead = ("Сделать селфи для отправителя ссылки" if kind == "photo"
+                else "Поделиться своей геопозицией с отправителем ссылки")
 
         # Голый URL отдельной строкой: Telegram всегда авто-линкует такой текст
         # и делает его кликабельным, в отличие от текстовой HTML-ссылки (text_link),
@@ -7039,10 +6875,8 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                     getattr(message.chat, "full_name", None) or getattr(message.chat, "first_name", None) or "",
             )
 
-        # 2b. Plus Pack: статистика и единый автоответчик
-        if db.has_plus(owner_id):
-            with suppress(Exception):
-                await pack_on_peer_message(bot, message, owner_id, bc_id, chat_id, ctype, content)
+        with suppress(Exception):
+            await pack_on_peer_message(bot, message, owner_id, bc_id, chat_id, ctype, content)
 
         # 3. Автореакция (.react, Plus)
         if db.has_plus(owner_id):
@@ -7060,7 +6894,7 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     # ------------------------------------------------------------------
     # Б) СООБЩЕНИЕ ОТ ВЛАДЕЛЬЦА АККАУНТА
     # ------------------------------------------------------------------
-    if db.has_plus(owner_id) and not getattr(message, "sender_business_bot", None):
+    if not getattr(message, "sender_business_bot", None):
         with suppress(Exception):
             daruv_ai.auto_owner_activity(db.conn, owner_id, chat_id)
     raw_text = normalize_dot_command((message.text or "").strip())
