@@ -4618,7 +4618,21 @@ _TIME_CITIES: dict[str, tuple[str, str, float]] = {
     "токио": ("Asia/Tokyo", "Токио", 9), "tokyo": ("Asia/Tokyo", "Токио", 9),
     "сеул": ("Asia/Seoul", "Сеул", 9), "пекин": ("Asia/Shanghai", "Пекин", 8),
     "сидней": ("Australia/Sydney", "Сидней", 11), "дели": ("Asia/Kolkata", "Дели", 5.5),
+    "новаязеландия": ("Pacific/Auckland", "Новая Зеландия · Окленд", 12),
+    "окленд": ("Pacific/Auckland", "Окленд", 12),
+    "веллингтон": ("Pacific/Auckland", "Веллингтон", 12),
 }
+
+def _place_key(text: str) -> str:
+    return re.sub(r"[\s_\-‐‑–—]+", "", text.casefold().replace("ё", "е"))
+
+
+_TIME_PLACES = {_place_key(name): place for name, place in _TIME_CITIES.items()}
+for _alias, _name in {
+    "newzealand": "новаязеландия", "новойзеландии": "новаязеландия",
+    "новуюзеландию": "новаязеландия", "auckland": "окленд", "wellington": "веллингтон",
+}.items():
+    _TIME_PLACES[_alias] = _TIME_CITIES[_name]
 
 _MORSE: dict[str, str] = {
     "A": ".-", "B": "-...", "C": "-.-.", "D": "-..", "E": ".", "F": "..-.", "G": "--.", "H": "....",
@@ -4671,8 +4685,9 @@ def _num(raw: str) -> Optional[float]:
         return None
 
 
-def _free_now(arg: str) -> tuple[datetime, str]:
+def _free_now(arg: str) -> Optional[tuple[datetime, str]]:
     from datetime import timedelta, timezone
+    from difflib import get_close_matches
     a = arg.strip().lower()
     m = re.fullmatch(r"(?:utc)?([+-])(\d{1,2})(?::?(\d{2}))?", a)
     if m:
@@ -4681,9 +4696,17 @@ def _free_now(arg: str) -> tuple[datetime, str]:
         if hours <= 14 and mins < 60:
             tz = timezone(timedelta(hours=sign * hours, minutes=sign * mins))
             return datetime.now(tz), f"UTC{m.group(1)}{hours}" + (f":{mins:02d}" if mins else "")
-    city = _TIME_CITIES.get(a.replace(" ", "")) or _TIME_CITIES.get(a)
+    if not a:
+        a = "москва"
+    key = _place_key(re.sub(r"^(?:в|во)\s+", "", a))
+    city = _TIME_PLACES.get(key)
+    if city is None and 4 <= len(key) <= 32 and key.isalpha():
+        matches = get_close_matches(key, _TIME_PLACES, n=2, cutoff=0.82)
+        candidates = {_TIME_PLACES[name] for name in matches}
+        if len(candidates) == 1:
+            city = candidates.pop()
     if not city:
-        city = ("Europe/Moscow", "Москва", float(PACK_TZ_DEFAULT))
+        return None
     zone, label, fallback = city
     try:
         from zoneinfo import ZoneInfo
@@ -4739,7 +4762,11 @@ async def handle_free_command(
         return
 
     if name == "time":
-        now, label = _free_now(arg)
+        result = _free_now(arg)
+        if result is None:
+            await say("Не узнал место или часовой пояс. Попробуй <code>.время Новая Зеландия</code> или <code>.time UTC+3</code>.")
+            return
+        now, label = result
         await say(
             f"◈ <b>{now:%H:%M}</b> · {now.day} {_RU_MONTHS[now.month - 1]} {now.year}, {_RU_DAYS[now.weekday()]}\n"
             f"◇ {esc(label)}"
@@ -5601,21 +5628,15 @@ async def handle_pack_command(
         db.conn.commit()
         share_url = MINIAPP_URL.rstrip("/") + f"/{kind}/{token}"
 
-        lead = ("Сделать селфи для отправителя ссылки" if kind == "photo"
-                else "Поделиться своей геопозицией с отправителем ссылки")
-
-        # Голый URL отдельной строкой: Telegram всегда авто-линкует такой текст
-        # и делает его кликабельным, в отличие от текстовой HTML-ссылки (text_link),
-        # которая не везде и не всегда подсвечивается/открывается одинаково
-        # при отправке через business_connection_id.
-        text = f"{html.escape(lead).rstrip()}\n{share_url}"
+        label = "Отправить мне селфи" if kind == "photo" else "Поделиться со мной геопозицией"
+        text = f'Daruv · <a href="{html.escape(share_url, quote=True)}">{label}</a>'
         try:
             await bot.send_message(
                 chat_id=chat_id,
                 business_connection_id=bc_id,
                 text=text,
                 parse_mode=ParseMode.HTML,
-                disable_web_page_preview=False,  # показываем карточку-превью со своим брендом "daruv"
+                disable_web_page_preview=True,
             )
         except Exception as exc:
             logger.warning("Не удалось отправить ссылку %s: %s", command_label, exc)
