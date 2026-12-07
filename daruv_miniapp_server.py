@@ -617,33 +617,21 @@ function setTab(t){if(['home','chats','me'].indexOf(t)<0||t===TAB)return;TAB=t;[
 function messageStyleCatalog(){
  return {natural:['Без стиля','◯'],funny:['Смешной','🤣'],cute:['Милый','💕'],confident:['Уверенный','😎'],cold:['Холодный','🧊'],kind:['Добрый','🫶'],smart:['Умный','🧠'],beautiful:['Красивый','✨'],bold:['Дерзкий','🔥'],lazy:['Ленивый','💤'],gentle:['Нежный','🌸']};
 }
-var STYLE_WORDS={"natural": ["Без стиля", "◯", "", "Привет", "Спасибо", "Хорошо"], "funny": ["Смешной", "🤣", "", "Здарова", "Спасибки", "Лады"], "cute": ["Милый", "💕", "Слушай, ", "Приветик", "Спасибочки", "Хорошенько"], "confident": ["Уверенный", "😎", "По делу. ", "Привет", "Благодарю", "Договорились"], "cold": ["Холодный", "🧊", "Кратко. ", "Слушаю", "Принято", "Ок"], "kind": ["Добрый", "🫶", "Если удобно, ", "Рад тебя видеть", "Спасибо тебе", "С удовольствием"], "smart": ["Умный", "🧠", "Моя мысль такая: ", "Приветствую", "Благодарю", "Согласен"], "beautiful": ["Красивый", "✨", "✦ ", "Добрый день", "От души благодарю", "Прекрасно"], "bold": ["Дерзкий", "🔥", "Так, слушай. ", "Йо", "Респект", "По рукам"], "lazy": ["Ленивый", "💤", "короче, ", "прив", "спс", "ок"], "gentle": ["Нежный", "🌸", "Знаешь, ", "Привет, солнышко", "Большое спасибо", "Конечно"]};
-function messageStyle(raw,key){
- var text=String(raw||'').trim(),rule=STYLE_WORDS[key];
- if(!text||!rule||key==='natural')return text;
- var changed=false,pieces=text.split(/(https?:\/\/\S+|www\.\S+|t\.me\/\S+|@[\w]+|\x60[^\x60]*\x60)/ig);
- if(!pieces.some((p,i)=>i%2===0&&p.trim()))return text;
- pieces=pieces.map(function(p,i){if(i%2)return p;return p.replace(/[а-яёa-z]+/gi,function(word){
-   var slot=({привет:3,приветик:3,спасибо:4,хорошо:5})[word.toLowerCase()];
-   if(slot){word=rule[slot];changed=true}
-   return key==='funny'?Array.from(word,(c,n)=>n%3?c.toUpperCase():c.toLowerCase()).join(''):word;
- })});
- return (changed||key==='funny'?'':rule[2])+pieces.join('');
-}
+var STYLE_DEMOS=/* DARUV_STYLE_PREVIEW */{};
 function messageStyleChoices(){var c=messageStyleCatalog(),r={};Object.keys(c).forEach(function(k){r[k]=c[k][0]});return r}
 function savedMessageStyle(){
  var key=ME&&ME.preferences&&ME.preferences.outgoing_style;
  return messageStyleChoices()[key]?key:'natural';
 }
 function syncStyleLabel(){var el=$('home-style-label');if(el)el.textContent=messageStyleChoices()[savedMessageStyle()]+' · без ИИ'}
-function styleRow(k,style,source){
+function styleRow(k,style){
  var c=messageStyleCatalog()[k],on=k===style;
  if(!c)return '';
- return '<button type="button" class="style-choice" data-style-choice="'+esc(k)+'" aria-pressed="'+on+'"><span class="style-emoji" aria-hidden="true">'+esc(c[1])+'</span><span class="style-card-copy"><span class="style-card-head">'+esc(c[0])+'</span><span class="style-bubble">'+esc(messageStyle(source,k))+'</span></span><span class="style-select-label">'+(on?'✓ Выбран':'Выбрать')+'</span></button>';
+ return '<button type="button" class="style-choice" data-style-choice="'+esc(k)+'" aria-pressed="'+on+'"><span class="style-emoji" aria-hidden="true">'+esc(c[1])+'</span><span class="style-card-copy"><span class="style-card-head">'+esc(c[0])+'</span><span class="style-bubble">'+esc(STYLE_DEMOS[k]||STYLE_DEMOS.natural||"")+'</span></span><span class="style-select-label">'+(on?'✓ Выбран':'Выбрать')+'</span></button>';
 }
 function openMessageStyle(){
- var choices=messageStyleCatalog(),style=savedMessageStyle(),example='Привет! Я сейчас немного занят, отвечу позже.';
- sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button type="button" class="sheet-done style-reset" id="style-reset"'+(style==='natural'?' disabled':'')+'>Убрать</button><button type="button" class="sheet-done style-close" data-close="1" aria-label="Закрыть">×</button></div><p class="style-heading-note">Стиль меняет твои обычные исходящие сообщения в чатах, подключённых к Daruv. Без ИИ.</p><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return styleRow(k,style,example)}).join('')+'</div>');
+ var choices=messageStyleCatalog(),style=savedMessageStyle();
+ sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button type="button" class="sheet-done style-reset" id="style-reset"'+(style==='natural'?' disabled':'')+'>Убрать</button><button type="button" class="sheet-done style-close" data-close="1" aria-label="Закрыть">×</button></div><p class="style-heading-note">Стиль меняет твои обычные исходящие сообщения в чатах, подключённых к Daruv. Без ИИ.</p><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return styleRow(k,style)}).join('')+'</div>');
  var panel=$('ov').querySelector('.sheet');panel.classList.add('daruv-style-sheet');
  var reset=$('style-reset'),list=$('style-choices'),busy=false;
  var buttons=Array.prototype.slice.call(list.querySelectorAll('button[data-style-choice]'));
@@ -876,7 +864,7 @@ function initUiGestures(){
 </script></body></html>
 """
 
-HTML_BYTES: bytes = MINI_APP_HTML.encode("utf-8")
+HTML_BYTES: bytes = prefs.render_style_examples(MINI_APP_HTML).encode("utf-8")
 
 SHARE_PAGE_HTML: str = r"""<!doctype html>
 <html lang="ru"><head>

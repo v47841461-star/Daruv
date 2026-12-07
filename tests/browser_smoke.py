@@ -7,6 +7,7 @@ No Telegram account, production database or real payment is used.
 import ast
 import json
 import os
+import sys
 from pathlib import Path
 import time
 from urllib.parse import urlparse
@@ -15,13 +16,15 @@ from playwright.sync_api import sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from daruv_preferences import render_style_examples
 OUTPUT = ROOT / "docs" / "preview"
 
 
 def html_source():
     tree = ast.parse((ROOT / "daruv_miniapp_server.py").read_text())
-    return ast.literal_eval(next(n.value for n in tree.body if isinstance(n, ast.AnnAssign)
-                                 and isinstance(n.target, ast.Name) and n.target.id == "MINI_APP_HTML"))
+    return render_style_examples(ast.literal_eval(next(n.value for n in tree.body if isinstance(n, ast.AnnAssign)
+                                 and isinstance(n.target, ast.Name) and n.target.id == "MINI_APP_HTML")))
 
 
 def run():
@@ -207,6 +210,7 @@ def run():
 
         page.locator('#home-style-open').click()
         assert page.locator('#style-input, #style-copy').count() == 0
+        page.locator('[data-style-choice="funny"]').get_by_text("Здарова! Спасибо, выручил, ответ будет в следующей серии.",exact=True).wait_for()
         page.locator('[data-style-choice="funny"]').click()
         page.locator('[data-style-choice="funny"][aria-pressed="true"]').wait_for()
         assert me["preferences"]["outgoing_style"] == "funny"

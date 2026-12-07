@@ -1,7 +1,10 @@
 """Small account settings shared by the Telegram bot and Mini App."""
+import json
 import logging
 import re
 import sqlite3
+
+from daruv_style_lexicon import PHRASES, STYLE_KEYS
 
 FEEDBACK_REASONS = {
     "settings": "Не нашёл настройки",
@@ -22,45 +25,150 @@ def save_feedback(conn, uid, reason):
                      (uid, reason))
 
 
-# label, icon, intro for unfamiliar phrases, greeting, thanks, agreement
+# User-visible names; the phrase data lives in daruv_style_lexicon.py.
 STYLES = {
-    "natural": ("Без стиля", "◯", "", "Привет", "Спасибо", "Хорошо"),
-    "funny": ("Смешной", "🤣", "", "Здарова", "Спасибки", "Лады"),
-    "cute": ("Милый", "💕", "Слушай, ", "Приветик", "Спасибочки", "Хорошенько"),
-    "confident": ("Уверенный", "😎", "По делу. ", "Привет", "Благодарю", "Договорились"),
-    "cold": ("Холодный", "🧊", "Кратко. ", "Слушаю", "Принято", "Ок"),
-    "kind": ("Добрый", "🫶", "Если удобно, ", "Рад тебя видеть", "Спасибо тебе", "С удовольствием"),
-    "smart": ("Умный", "🧠", "Моя мысль такая: ", "Приветствую", "Благодарю", "Согласен"),
-    "beautiful": ("Красивый", "✨", "✦ ", "Добрый день", "От души благодарю", "Прекрасно"),
-    "bold": ("Дерзкий", "🔥", "Так, слушай. ", "Йо", "Респект", "По рукам"),
-    "lazy": ("Ленивый", "💤", "короче, ", "прив", "спс", "ок"),
-    "gentle": ("Нежный", "🌸", "Знаешь, ", "Привет, солнышко", "Большое спасибо", "Конечно"),
+    "natural": ("Без стиля", "◯"), "funny": ("Смешной", "🤣"),
+    "cute": ("Милый", "💕"), "confident": ("Уверенный", "😎"),
+    "cold": ("Холодный", "🧊"), "kind": ("Добрый", "🫶"),
+    "smart": ("Умный", "🧠"), "beautiful": ("Красивый", "✨"),
+    "bold": ("Дерзкий", "🔥"), "lazy": ("Ленивый", "💤"),
+    "gentle": ("Нежный", "🌸"),
 }
-PROTECTED = r"(https?://\S+|www\.\S+|t\.me/\S+|@[\w]+|\x60[^\x60]*\x60)"
-WORDS = {"привет": 3, "приветик": 3, "спасибо": 4, "хорошо": 5}
+STYLE_EXAMPLE = "Привет! Спасибо за помощь, отвечу позже."
+STYLE_MARKER = "/* DARUV_STYLE_PREVIEW */{}"
+PROTECTED = re.compile(
+    r'(https?://[^\s]+|tg://[^\s]+|(?:www\.|t\.me/)[^\s]+|'
+    r'[\w.+-]+@[\w.-]+\.[\w-]+|(?:[\w-]+\.)+[a-zа-я]{2,}(?:/[^\s]*)?|'
+    r'[@#][\w]+|`[^`]*`|«[^»]*»|“[^”]*”|"[^"]*"|<[^<>]*>)',
+    re.IGNORECASE,
+)
+CYRILLIC = re.compile(r"[а-яё]", re.IGNORECASE)
+CRITICAL = re.compile(
+    r"\b(?:sos|срочно|пожар\w*|горит|помогите|скорая|полиция|авари\w*|"
+    r"умира\w*|умер\w*|смерт\w*|погиб\w*|больниц\w*|суицид\w*|"
+    r"не могу дышать|навредить себе|мне плохо)\b", re.IGNORECASE,
+)
+FALLBACK_PREFIX = {
+    "confident": "По делу: ", "smart": "Суть: ",
+    "beautiful": "✦ ", "bold": "Прямо: ",
+}
+FALLBACK_SUFFIX = {"cute": " ♡", "kind": " 🙂", "gentle": " 🌸"}
+
+
+def _key(text):
+    return " ".join(text.casefold().replace("ё", "е").split())
+
+
+def _load_phrases():
+    result = {}
+    standalone = set()
+    for line in PHRASES.strip().splitlines():
+        origins, *variants = line.strip().split("|")
+        if len(variants) != len(STYLE_KEYS) or not all(variants):
+            raise ValueError(f"Bad style dictionary row: {origins}")
+        whole = origins.startswith("!")
+        for alias in origins.lstrip("!").split("/"):
+            name = _key(alias)
+            entry = tuple(variants)
+            if name in result and result[name] != entry:
+                raise ValueError(f"Conflicting style aliases: {name}")
+            result[name] = entry
+            if whole:
+                standalone.add(name)
+    return result, standalone
+
+
+LEXICON, STANDALONE = _load_phrases()
+STYLE_COLUMN = dict(zip(STYLE_KEYS, range(len(STYLE_KEYS))))
+CLAUSE_WORD = re.compile(r"^[^\w]*$", re.UNICODE)
+CLAUSE_BREAK = re.compile(r"[.!?…\n][ \t]*$")
+PHRASE_MATCH = re.compile(
+    r"(?<![\w-])(?:" + "|".join(
+        re.escape(alias).replace(r"\ ", r"[ \t]+").replace("е", "[её]")
+        for alias in sorted(LEXICON, key=lambda a: (len(a), a), reverse=True)
+    ) + r")(?![\w-])",
+    re.IGNORECASE,
+)
+
+
+def _with_case(original, alternate):
+    if original.isupper():
+        return alternate.upper()
+    if original and original[0].islower():
+        return alternate[:1].lower() + alternate[1:]
+    return alternate
+
+
+def _fallback(text, pieces, style):
+    # Unknown words are not forcibly synonymized. Keep identifiers, quoted
+    # phrases and Latin words verbatim; change only the surrounding tone.
+    if len(text) > 500 or not any(CYRILLIC.search(p) for p in pieces[::2]):
+        return text
+    if style == "funny":
+        for i in range(0, len(pieces), 2):
+            # One playful word, not full-message random capitalization.
+            match = re.search(r"(?<!\w)[а-яё]{5,}(?!\w)", pieces[i])
+            if match:
+                word = match.group()
+                mixed = "".join(c.upper() if n % 3 == 2 else c for n, c in enumerate(word))
+                pieces[i] = pieces[i][:match.start()] + mixed + pieces[i][match.end():]
+                return "".join(pieces)
+        return text + " 😄"
+    if style in FALLBACK_SUFFIX:
+        return text + FALLBACK_SUFFIX[style]
+    if style in FALLBACK_PREFIX:
+        return FALLBACK_PREFIX[style] + text
+    if style == "cold":
+        return text if text[-1] in ".!?…" else text + "."
+    if style == "lazy":
+        return text if text[-1] in ".!?…" else text + "…"
+    return text
+
 
 def stylize(raw, key):
     text = raw.strip()
-    if not text or key not in STYLES or key == "natural":
+    if not text or key not in STYLE_COLUMN or text.startswith((".", "/", "!")) or CRITICAL.search(text):
         return text
-    rule = STYLES[key]
-    parts = re.split(PROTECTED, text, flags=re.I)
-    changed = False
-    for i in range(0, len(parts), 2):
-        def word(match):
-            nonlocal changed
+    index = STYLE_COLUMN[key]
+    pieces = PROTECTED.split(text)
+    found = False
+    offset = 0
+
+    for j, piece in enumerate(pieces):
+        start = offset
+        offset += len(piece)
+        if j % 2:
+            continue
+        def choose(match):
+            nonlocal found
             value = match.group()
-            slot = WORDS.get(value.lower())
-            if slot is not None:
-                value = rule[slot]
-                changed = True
-            if key == "funny":
-                value = "".join(c.upper() if n % 3 == 2 or n % 3 == 1 else c.lower() for n,c in enumerate(value))
-            return value
-        parts[i] = re.sub(r"[а-яёa-z]+", word, parts[i], flags=re.I)
-    if not any(p.strip() for p in parts[::2]):
-        return text
-    return ("" if key == "funny" or changed else rule[2]) + "".join(parts)
+            alias = _key(value)
+            if alias in STANDALONE:
+                if not (CLAUSE_WORD.fullmatch(text[:start + match.start()]) and
+                        CLAUSE_WORD.fullmatch(text[start + match.end():])):
+                    return value
+            else:
+                before = text[:start + match.start()]
+                if not (CLAUSE_WORD.fullmatch(before) or CLAUSE_BREAK.search(before) or
+                        ("," in before and before.rstrip().endswith(","))):
+                    return value
+            after = text[start + match.end():]
+            # Do not replace the first half of a sentence if a longer
+            # grammatical construction follows that the dictionary didn't cover.
+            if re.match(r"[ \t]+[а-яёa-z]", after, re.IGNORECASE):
+                return value
+            found = True
+            return _with_case(value, LEXICON[alias][index])
+        pieces[j] = PHRASE_MATCH.sub(choose, piece)
+
+    return "".join(pieces) if found else _fallback(text, pieces, key)
+
+
+def render_style_examples(html):
+    examples = {key: stylize(STYLE_EXAMPLE, key) for key in STYLES}
+    data = json.dumps(examples, ensure_ascii=False).replace("<", "\\u003c")
+    return html.replace(STYLE_MARKER, data, 1)
+
 
 def ensure(conn):
     conn.execute("CREATE TABLE IF NOT EXISTS daruv_preferences(user_id INTEGER PRIMARY KEY, style TEXT DEFAULT 'natural', sound INTEGER DEFAULT 0)")

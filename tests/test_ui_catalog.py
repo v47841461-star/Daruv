@@ -9,6 +9,7 @@ import subprocess
 import unittest
 
 from test_command_catalog import load_definitions, REMOVED_ALIASES
+from daruv_preferences import render_style_examples
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +19,7 @@ PAGE = next(
     n.value.value for n in SERVER_TREE.body
     if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == "MINI_APP_HTML"
 )
-SCRIPT = "\n".join(re.findall(r"<script(?:\s[^>]*)?>([\s\S]*?)</script>", PAGE))
+SCRIPT = "\n".join(re.findall(r"<script(?:\s[^>]*)?>([\s\S]*?)</script>", render_style_examples(PAGE)))
 NODE = shutil.which("node")
 
 
@@ -73,13 +74,11 @@ ctx.flush = async () => {for (let i=0; i<10; i++) await Promise.resolve()};
 
 @unittest.skipUnless(NODE, "Node.js is required to exercise the shipped JavaScript")
 class MiniAppCatalogTests(unittest.TestCase):
-    def test_message_styles_match_text_bot_and_preserve_links(self):
-        from daruv_preferences import STYLES, stylize
-        sample = "Приветик, спасибо! @Daruv https://example.com/Hello"
-        actual = run_js("", "Object.fromEntries(Object.keys(STYLE_WORDS).map(k=>[k,messageStyle("+json.dumps(sample)+",k)]))")
-        self.assertEqual(actual, {k: stylize(sample,k) for k in STYLES})
-        self.assertNotIn("икИк", actual["funny"])
-        self.assertNotEqual(actual["funny"], sample)
+    def test_style_examples_are_generated_from_the_bot_dictionary(self):
+        from daruv_preferences import STYLES, STYLE_EXAMPLE, stylize
+        self.assertEqual(run_js("", "STYLE_DEMOS"),
+                         {key: stylize(STYLE_EXAMPLE, key) for key in STYLES})
+        self.assertIn("Спасибо, выручил", stylize(STYLE_EXAMPLE,"funny"))
 
     @classmethod
     def setUpClass(cls):

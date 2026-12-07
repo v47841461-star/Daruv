@@ -10,9 +10,12 @@ import ast
 import json
 from pathlib import Path
 import re
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from daruv_preferences import render_style_examples
 OUTPUT = ROOT / "docs" / "preview" / "index.html"
 POLICY = (
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
@@ -138,6 +141,7 @@ def build_preview():
         if isinstance(node, ast.AnnAssign)
         and getattr(node.target, "id", "") == "MINI_APP_HTML"
     )
+    html = render_style_examples(html)
     logo = re.search(r"var LOGO='([^']+)';", html).group(1)
     html = re.sub(r"<script\b[^>]*\bsrc=[^>]*>\s*</script>", "", html, flags=re.I)
     html = re.sub(r"<title>.*?</title>", "<title>Daruv · Предпросмотр · тестовые данные</title>", html, count=1)
