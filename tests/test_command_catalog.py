@@ -36,6 +36,7 @@ REMOVED_ALIASES = set("""
 .auto .автоответ .greet .приветствие .night .ночь .ai .ии .fix .исправь .rewrite .перепиши
 .anime .аниме .naruto .наруто .rough .грубо .bold .дерзко .cute .мило .police .полиция
 .uncle .дядька .grandma .бабушка .teen .молодёжный .font .шрифт
+.quote .цитата .calc .счёт .qr .кьюар .stats .стат .later .позже .editlog .редакт .remind .напомни .afk .афк .secret .секрет .clap .mock .compliment .tpl .bday
 .year .год .rom .рим .bin .бин .morse .морзе .pct .процент .split .дели .age .возраст
 """.split())
 
@@ -97,17 +98,11 @@ class CommandCatalogTests(unittest.TestCase):
 
     def test_useful_utilities_and_downloader_remain_available(self):
         ns = load_definitions()
-        self.assertEqual(set(ns["FREE_ALIASES"].values()), {
-            "compliment", "time", "rand", "pick", "roll", "pass", "rate",
-            "match", "tod", "wish", "kao", "clap", "mock", "spoiler",
-        })
-        self.assertEqual(set(ns["PACK_ALIASES"].values()), {
-            "later", "remind", "tpl", "bday", "tr", "tts",
-            "stt", "calc", "qr", "export", "stats", "quote", "photo", "geo",
-        })
+        self.assertEqual(set(ns["FREE_ALIASES"].values()), {"time","pass"})
+        self.assertEqual(set(ns["PACK_ALIASES"].values()), {"tr","tts","stt","export","photo","geo"})
         for alias in ns["PACK_ALIASES"]:
             self.assertTrue(ns["is_plus_command"](alias), alias)
-        for command in (".mute", ".unmute", ".stop", ".secret", ".react", ".editlog", ".save", ".clear", ".antimute", ".afk"):
+        for command in (".mute", ".unmute", ".stop", ".react", ".save", ".clear", ".antimute"):
             self.assertIn(command, ns["_KNOWN_CMD_SET"])
         self.assertEqual(ns["DL_ALIASES"], {".dl": "any", ".скачать": "any"})
 
@@ -136,7 +131,7 @@ class CommandCatalogTests(unittest.TestCase):
         for command in (".troll", ".haha", ".dox", ".snos", ".fake"):
             self.assertIn(command, base)
             self.assertNotIn(command, plus)
-        self.assertIn(".compliment", base)
+        self.assertNotIn(".compliment", base)
         for text in (base, plus):
             self.assertFalse(set(re.findall(r"\.[A-Za-zА-Яа-яЁё0-9]+", text)) & REMOVED_ALIASES)
             self.assertNotRegex(text, "Новый год|Новогод|🎄|🎅|❄")

@@ -131,6 +131,30 @@ class MiniAppStorageIntegrationTests(unittest.TestCase):
         self.assertFalse(status["needs_backup"])
         self.assertEqual(self.request("/api/admin/backup?name=../daruv.db", uid=self.app.ADMIN_ID)[0], 400)
 
+    def test_download_ticket_streams_only_the_named_archive(self):
+        admin = self.app.ADMIN_ID
+        _, archive = self.request("/api/admin/backup/create", uid=admin, body={})
+        name = archive["name"]
+        ticket = "/api/admin/backup/ticket"
+        self.assertEqual(self.request(ticket, uid=123, body={"name": name})[0], 403)
+        status, issued = self.request(ticket, uid=admin, body={"name": name})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.request(issued["path"]), (200, (self.paths.backup_dir / name).read_bytes()))
+        self.assertEqual(self.request(issued["path"] + "x")[0], 403)
+        with mock.patch.object(self.app.time, "time", return_value=time.time() + 301):
+            self.assertEqual(self.request(issued["path"])[0], 403)
+
+    def test_settings_and_feedback_are_owner_scoped(self):
+        self.assertEqual(self.request("/api/preferences", uid=123, body={"key":"style","value":"funny"})[0], 200)
+        self.assertEqual(self.request("/api/me", uid=123)[1]["preferences"]["style"], "funny")
+        self.assertEqual(self.request("/api/me", uid=456)[1]["preferences"]["style"], "natural")
+        for reason in ("cost", "other_bot"):
+            self.assertEqual(self.request("/api/feedback", uid=123, body={"reason":reason})[0], 200)
+        self.assertEqual(self.request("/api/feedback", uid=123, body={"reason":"anything"})[0], 400)
+        with self.app.db_connect() as conn:
+            self.assertEqual([tuple(r) for r in conn.execute("SELECT * FROM daruv_feedback")], [(123,"other_bot")])
+        conn.close()
+
     def test_text_replies_are_free_and_owner_scoped(self):
         self.assertEqual(self.request("/api/auto")[0], 401)
         code, result = self.request("/api/auto", uid=456, body={"section":"home", "text":"Скоро вернусь"})

@@ -167,14 +167,21 @@ def auto_queue(conn, uid, chat_id, bc_id, now=None, immediate=False):
 def auto_due(conn, now=None):
     now = int(time.time()) if now is None else int(now)
     with conn:
-        conn.execute("DELETE FROM daruv_auto_pending WHERE sent=0 AND due_ts<?", (now-AUTO_EXPIRY,))
-    return conn.execute("SELECT owner_id,chat_id,bc_id,due_ts FROM daruv_auto_pending WHERE sent=0 AND due_ts<=? ORDER BY due_ts LIMIT 50", (now,)).fetchall()
+        conn.execute("DELETE FROM daruv_auto_pending WHERE sent<=0 AND due_ts<?", (now-AUTO_EXPIRY,))
+    return conn.execute("SELECT owner_id,chat_id,bc_id,due_ts FROM daruv_auto_pending WHERE sent<=0 AND -sent<=? AND due_ts<=? ORDER BY due_ts LIMIT 50", (now,now)).fetchall()
 
 
 def auto_claim(conn, uid, chat_id, due_ts):
     with conn:
-        return conn.execute("UPDATE daruv_auto_pending SET sent=1 WHERE owner_id=? AND chat_id=? AND due_ts=? AND sent=0",
-                            (uid,chat_id,due_ts)).rowcount == 1
+        return conn.execute("UPDATE daruv_auto_pending SET sent=1 WHERE owner_id=? AND chat_id=? AND due_ts=? AND sent<=0 AND -sent<=?",
+                            (uid,chat_id,due_ts,int(time.time()))).rowcount == 1
+
+
+def auto_retry(conn, uid, chat_id, due_ts, retry_at):
+    """Retry a rejected delivery while its original unanswered-message window is open."""
+    with conn:
+        conn.execute("UPDATE daruv_auto_pending SET sent=? WHERE owner_id=? AND chat_id=? AND due_ts=? AND sent=1",
+                     (-int(retry_at), uid, chat_id, due_ts))
 
 
 def get_auto_settings(conn, uid):
