@@ -1,5 +1,6 @@
 """Productive Russian chat phrase bank; no external models or network."""
 from functools import lru_cache
+from array import array
 import gzip
 import logging
 from pathlib import Path
@@ -65,10 +66,43 @@ NEED = {
     "мне нужно": """время;уточнение;подтверждение;расписание;сообщение;описание;фото;видео;напоминание;пояснение;объявление;решение;приглашение""",
     "мне нужны": """данные;материалы;правила;рекомендации;субтитры;слайды;скриншоты;документы;заметки;исходники;примеры;вложения;новости;подробности""",
 }
+EXTRA_MEDIA = """кружок;мем;гифку;реакцию;эмодзи;стикер;референс;арт;обнову;патч;видос;вырезку;компиляцию;нарезку;голосовуху;войс;запись катки;реплей;демку;сборку;фикс;гайд;билд;пресет;шрифт;исходную картинку;скрин;пикчу;баннер для профиля;клип;бит;плейлист;битрейт;новый логотип;прошлый шаблон;тестовую версию;конфиг;мод;футаж;монтаж;полный видос;геймплей;сырой материал;пруф;пруфы;список правок;новый реф;финальный реф;титры;миниатюру канала;вырезку из записи;финальную нарезку;ненужный дубль;удачный дубль;альтернативную озвучку;кусок стрима;бэкстейдж;сетку;стикерпак;интро;аутро;донат-алерт;звук уведомлений;сигну;картинку для поста;драфт;лог ошибки;сводку по багам;лог сборки;чек;сохранённый пресет;главный экран;промежуточный рендер;старый интерфейс;новую анимацию;шаблон баннера;анимированный эмодзи;скрин из переписки;статистику матча;таблицу результатов;стату;плашку;обрезанную версию;хайлайт;тизер обновления;ранний прототип;новый уровень;ролик для сторис;рабочий набросок;набросок на завтра;финальную правку;фулл;инвайт;оффер;гайд для новичков;чистовую обложку;открытку;инструкцию по входу;название команды;раскадровку"""
+MEDIA += ";" + EXTRA_MEDIA
+TEXT += ";коммент;тред;запись созвона;заметки к апдейту;фидбэк;ревью;промпт;пост с правками;черновую подпись;новую редакцию;тикет;описание бага;чейнджлог;тред с обратной связью;описание патча;разбор катки;комментарии к макету;комменты под роликом;текст для озвучки;выжимку треда"
+UPDATE += ";пресет;логотип;реф;патч;ролик;хайлайт;реплей;стикерпак;обнову;драфт;билд;гайд;конфиг;баннер канала;шаблон титров;описание бага;лог сборки;геймплейный клип;озвучку;референсы;пикчу"
+WAIT += ";фидбэк;ревью;билд;превью;пруфы;озвучку;рендер;финальную нарезку;запись созвона;подтверждение участия;приглашение в игру"
+EXTRA_ALIASES = {
+    "send": "закинь/кинь/сможешь скинуть/можешь скинуть/можешь кинуть/перекинь/мне скинь",
+    "resend": "перезакинь/перешли заново/скинь повторно/можешь ещё раз закинуть",
+    "show": "покажешь/можешь показать мне/сможешь показать",
+    "look": "зацени/чекни/глянь-ка/заценишь/сможешь глянуть",
+    "read": "прочтёшь/полистай",
+    "check": "проверишь/сможешь проверить",
+    "check_again": "чекни ещё раз/глянь повторно/чекни заново/сможешь перепроверить",
+    "read_care": "глянь внимательно/прочтёшь внимательно/почитай повнимательнее",
+    "save": "можешь закинуть себе",
+    "copy": "дублируй/продублируй",
+    "update": "апдейтни/можешь апдейтнуть/освежишь",
+    "finish": "добей/доведи до конца/закончишь/сможешь доделать",
+    "prepare": "сможешь подготовить/подготовишь",
+    "find": "отыщи/можешь отыскать/сможешь найти",
+    "will_send": "закину/кину/перекину/я закину/я кину/я перекину",
+    "will_look": "чекну/я чекну",
+    "will_check": "перечекаю/я перечекаю",
+    "will_prepare": "сделаю заготовку",
+}
+RULES = {intent: (aliases + ("/" + EXTRA_ALIASES[intent] if intent in EXTRA_ALIASES else ""), variants, pool)
+         for intent, (aliases, variants, pool) in RULES.items()}
 TIMES = ("", "сегодня", "завтра", "сегодня вечером", "завтра утром",
-         "после работы", "чуть позже", "после обеда", "до встречи", "к вечеру")
+         "после работы", "чуть позже", "после обеда", "до встречи", "к вечеру",
+         "с утра", "завтра днём", "после созвона", "после уроков", "после учёбы",
+         "перед игрой", "после матча", "перед стримом", "после стрима", "перед сном",
+         "до обеда", "завтра вечером", "на выходных", "в понедельник", "во вторник",
+         "в среду", "в четверг", "в пятницу", "в субботу", "в воскресенье", "через час",
+         "через пару часов", "к концу дня", "в течение недели", "на следующей неделе")
 LEADING_TIMES = ("сегодня", "завтра", "вечером", "утром", "после обеда", "после встречи", "на выходных")
-FRONT_VARIANTS = ("пожалуйста, ", "если не трудно, ", "если будет время, ")
+FRONT_VARIANTS = ("пожалуйста, ", "если не трудно, ", "если будет время, ",
+                  "бро, ", "если не сложно, ", "будь добр, ")
 
 def clean_key(text):
     return text.casefold().replace("ё", "е")
@@ -111,22 +145,49 @@ def candidates():
         streams=next_streams
 
 
+class Bank:
+    def __init__(self, data):
+        head = HEADER.encode()
+        if not data.startswith(head) or not data.endswith(b"\n"):
+            raise ValueError("unrecognized bank format")
+        self.data = data
+        self.lines = array("I", [len(head)])
+        offset = len(head)
+        while (offset := data.find(b"\n", offset) + 1):
+            self.lines.append(offset)
+
+    def __len__(self):
+        return len(self.lines) - 1
+
+    def get(self, key):
+        target = key.encode()
+        lo, hi = 0, len(self)
+        data, offsets = self.data, self.lines
+        while lo < hi:
+            mid = (lo + hi) // 2
+            start = offsets[mid]
+            end = data.index(b"\t", start, offsets[mid+1])
+            word = data[start:end]
+            if word == target:
+                action, offset = data[end+1:offsets[mid+1]-1].split(b"\t")
+                return action.decode(), int(offset)
+            if word < target:
+                lo = mid + 1
+            else:
+                hi = mid
+        return None
+
+    def __contains__(self, key):
+        return self.get(key) is not None
+
+
 @lru_cache(maxsize=1)
 def _load():
-    result = {}
     try:
-        with gzip.open(ASSET, "rt", encoding="utf-8", newline="") as handle:
-            if handle.readline()!=HEADER:
-                raise ValueError("unrecognized bank header")
-            for line in handle:
-                phrase, action, offset = line.rstrip("\n").split("\t")
-                if action not in RULES:
-                    raise ValueError("unknown phrase action")
-                result[clean_key(phrase)] = (action,int(offset))
+        return Bank(gzip.decompress(ASSET.read_bytes()))
     except (OSError, EOFError, ValueError):
         logging.getLogger(__name__).exception("Daruv phrase bank unavailable; using built-in styles")
         return {}
-    return result
 
 
 COL = dict(zip(STYLE_KEYS,range(len(STYLE_KEYS))))
@@ -164,6 +225,13 @@ def stylize_productive(text, style):
         if not SIMPLE_TAIL.fullmatch(content[offset:]):
             return None
     target=content[offset:]
+    original_stem = clean_key(content[len(opening):offset-1])
+    # Don't convert a question into an order or lose the recipient.
+    if ("?" in tail_punctuation or original_stem.startswith(("можешь ", "сможешь "))
+            or re.search(r"\bмне\b", original_stem)):
+        if style in {"cute", "kind", "gentle"} and "пожалуйста" not in key:
+            return text[:offset-1] + ", пожалуйста, " + target + tail_punctuation
+        return text
     form=RULES[name][1].split("|")[COL[style]]
     if opening and not (opening=="пожалуйста, " and "пожалуйста" in form.casefold()):
         form=opening + form[0].lower()+form[1:]

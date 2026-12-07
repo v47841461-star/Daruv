@@ -10,22 +10,22 @@ sys.path.insert(0,str(ROOT))
 from daruv_style_bank import ASSET,HEADER,candidates,clean_key
 
 def build():
-    lines=[HEADER.encode()]
+    lines=[]
     seen=set()
-    size=len(lines[0])
+    size=len(HEADER.encode())
     for phrase,intent,offset in candidates():
         key=clean_key(phrase)
         if key in seen:
             continue
-        row=f"{phrase}\t{intent}\t{offset}\n".encode()
+        row=f"{key}\t{intent}\t{offset}\n".encode()
         lines.append(row)
         seen.add(key)
         size+=len(row)
-        if size>=3_000_000 and len(seen)>=29_400:
+        if size>=20_000_000 and len(seen)>=200_000:
             break
-    if len(seen)<29_400 or size<3_000_000:
+    if len(seen)<200_000 or size<20_000_000:
         raise RuntimeError(f"Too few phrases: {len(seen)} / {size}")
-    return b"".join(lines),len(seen)
+    return HEADER.encode() + b"".join(sorted(lines)),len(seen)
 
 if __name__=="__main__":
     cli=argparse.ArgumentParser()

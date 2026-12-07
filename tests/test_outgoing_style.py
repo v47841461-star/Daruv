@@ -63,6 +63,13 @@ class OutgoingStyleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(await self.apply(self.bot,msg,12),msg)
         self.assertEqual(self.bot.edit_message_text.await_count,1)
 
+    async def test_raw_style_requires_separate_opt_in(self):
+        msg = self.message(text="Бро, это имба!")
+        prefs.save(self.conn, 12, "outgoing_style", "bold")
+        self.assertNotIn("охуенно", (await self.apply(self.bot, msg, 12)).text)
+        prefs.save(self.conn, 12, "outgoing_style", "bold_raw")
+        self.assertEqual((await self.apply(self.bot, msg, 12)).text, "Это охуенно!")
+
     async def test_no_bot_messages_commands_forwarded_formatted_or_foreign_messages(self):
         prefs.save(self.conn,12,"outgoing_style","funny")
         for update in ({"text":None},{"text":" .time "},{"text":"/start"},{"text":"!command"},

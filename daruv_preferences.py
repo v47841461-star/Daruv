@@ -6,6 +6,7 @@ import sqlite3
 
 from daruv_style_lexicon import PHRASES, STYLE_KEYS
 from daruv_style_bank import stylize_productive
+from daruv_style_slang import END as SLANG_BOUNDARY, RAW_STYLE, slang_clause
 
 FEEDBACK_REASONS = {
     "settings": "Не нашёл настройки",
@@ -33,7 +34,7 @@ STYLES = {
     "cold": ("Холодный", "🧊"), "kind": ("Добрый", "🫶"),
     "smart": ("Умный", "🧠"), "beautiful": ("Красивый", "✨"),
     "bold": ("Дерзкий", "🔥"), "lazy": ("Ленивый", "💤"),
-    "gentle": ("Нежный", "🌸"),
+    "gentle": ("Нежный", "🌸"), RAW_STYLE: ("Дерзкий с матом", "🤬"),
 }
 STYLE_EXAMPLE = "Привет! Спасибо за помощь, отвечу позже."
 STYLE_MARKER = "/* DARUV_STYLE_PREVIEW */{}"
@@ -128,10 +129,31 @@ def _fallback(text, pieces, style):
 
 def stylize(raw, key):
     text = raw.strip()
-    if not text or key not in STYLE_COLUMN or text.startswith((".", "/", "!")) or CRITICAL.search(text):
+    if not text or key not in STYLES or key == "natural" or text.startswith((".", "/", "!")) or CRITICAL.search(text):
         return text
-    index = STYLE_COLUMN[key]
     pieces = PROTECTED.split(text)
+    if len(pieces) == 1:
+        clauses = SLANG_BOUNDARY.split(text)
+        slang_changed = False
+        for i in range(0, len(clauses), 2):
+            clause = clauses[i]
+            if not clause or (key != RAW_STYLE and _key(clause) in LEXICON):
+                continue
+            if (new := slang_clause(clause, key)) is not None:
+                clauses[i] = new
+                slang_changed = True
+        if slang_changed:
+            # Give untouched known clauses their regular style in mixed messages.
+            if key != RAW_STYLE:
+                for i in range(0, len(clauses), 2):
+                    if (entry := LEXICON.get(_key(clauses[i]))) is not None:
+                        clauses[i] = _with_case(clauses[i], entry[STYLE_COLUMN[key]])
+            return "".join(clauses)
+    if key == RAW_STYLE:
+        if len(pieces) != 1:
+            return text
+        return stylize_productive(text, "bold") or text
+    index = STYLE_COLUMN[key]
     found = False
     offset = 0
 
@@ -171,8 +193,13 @@ def stylize(raw, key):
     return _fallback(text, pieces, key)
 
 
+def style_examples():
+    return {key: stylize("Это очень круто! Спасибо за помощь."
+                         if key == RAW_STYLE else STYLE_EXAMPLE, key) for key in STYLES}
+
+
 def render_style_examples(html):
-    examples = {key: stylize(STYLE_EXAMPLE, key) for key in STYLES}
+    examples = style_examples()
     data = json.dumps(examples, ensure_ascii=False).replace("<", "\\u003c")
     return html.replace(STYLE_MARKER, data, 1)
 

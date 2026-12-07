@@ -214,6 +214,10 @@ def run():
         page.locator('[data-style-choice="funny"]').click()
         page.locator('[data-style-choice="funny"][aria-pressed="true"]').wait_for()
         assert me["preferences"]["outgoing_style"] == "funny"
+        page.locator('[data-style-choice="bold_raw"]').get_by_text("Дерзкий с матом", exact=True).wait_for()
+        page.locator('[data-style-choice="bold_raw"]').click()
+        page.locator('[data-style-choice="bold_raw"][aria-pressed="true"]').wait_for()
+        assert me["preferences"]["outgoing_style"] == "bold_raw"
         page.locator('#style-reset').click()
         page.locator('[data-style-choice="natural"][aria-pressed="true"]').wait_for()
         assert me["preferences"]["outgoing_style"] == "natural"

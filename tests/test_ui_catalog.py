@@ -75,9 +75,9 @@ ctx.flush = async () => {for (let i=0; i<10; i++) await Promise.resolve()};
 @unittest.skipUnless(NODE, "Node.js is required to exercise the shipped JavaScript")
 class MiniAppCatalogTests(unittest.TestCase):
     def test_style_examples_are_generated_from_the_bot_dictionary(self):
-        from daruv_preferences import STYLES, STYLE_EXAMPLE, stylize
+        from daruv_preferences import STYLE_EXAMPLE, style_examples, stylize
         self.assertEqual(run_js("", "STYLE_DEMOS"),
-                         {key: stylize(STYLE_EXAMPLE, key) for key in STYLES})
+                         style_examples())
         self.assertIn("Спасибо, выручил", stylize(STYLE_EXAMPLE,"funny"))
 
     @classmethod

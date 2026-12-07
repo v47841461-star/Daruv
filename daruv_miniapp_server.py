@@ -615,7 +615,7 @@ function buy(plan){if(PAYING)return;if(!tg||!tg.openInvoice){toast('Обнови
 function setTab(t){if(['home','chats','me'].indexOf(t)<0||t===TAB)return;TAB=t;['home','chats','me'].forEach(function(k,i){$('p-'+k).classList.toggle('hidden',k!==t);var b=document.querySelectorAll('#tabs button')[i];b.classList.toggle('on',k===t);if(k===t){b.setAttribute('aria-current','page');$('ind').style.transform='translateX('+i*100+'%)'}else b.removeAttribute('aria-current')});window.scrollTo(0,0);hap();if(t==='chats')loadChats();if(t==='me')loadMe();}
 
 function messageStyleCatalog(){
- return {natural:['Без стиля','◯'],funny:['Смешной','🤣'],cute:['Милый','💕'],confident:['Уверенный','😎'],cold:['Холодный','🧊'],kind:['Добрый','🫶'],smart:['Умный','🧠'],beautiful:['Красивый','✨'],bold:['Дерзкий','🔥'],lazy:['Ленивый','💤'],gentle:['Нежный','🌸']};
+ return {natural:['Без стиля','◯'],funny:['Смешной','🤣'],cute:['Милый','💕'],confident:['Уверенный','😎'],cold:['Холодный','🧊'],kind:['Добрый','🫶'],smart:['Умный','🧠'],beautiful:['Красивый','✨'],bold:['Дерзкий','🔥'],lazy:['Ленивый','💤'],gentle:['Нежный','🌸'],bold_raw:['Дерзкий с матом','🤬']};
 }
 var STYLE_DEMOS=/* DARUV_STYLE_PREVIEW */{};
 function messageStyleChoices(){var c=messageStyleCatalog(),r={};Object.keys(c).forEach(function(k){r[k]=c[k][0]});return r}
