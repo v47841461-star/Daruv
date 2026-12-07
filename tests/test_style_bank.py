@@ -52,3 +52,12 @@ class StyleBankTests(unittest.TestCase):
                          "Можешь мне показать, пожалуйста, фото завтра?")
         self.assertEqual(prefs.stylize("Можешь мне показать фото завтра?", "bold_raw"),
                          "Можешь мне показать фото завтра?")
+
+    def test_unknown_vocabulary_in_known_context_is_preserved(self):
+        self.assertEqual(prefs.stylize("Можешь мне расшифровать хроматограмму?", "cute"),
+                         "Можешь, пожалуйста, мне расшифровать хроматограмму?")
+        self.assertEqual(prefs.stylize("Нихуя не врубаюсь в квантовую гармонику!", "kind"),
+                         "Совсем не могу вникнуть в квантовую гармонику!")
+        self.assertEqual(prefs.stylize("Если честно, спектрофотометр завис.", "confident"),
+                         "Скажу прямо: спектрофотометр завис.")
+        self.assertEqual(prefs.stylize("Биолюминесценция", "funny"), "Биолюминесценция")

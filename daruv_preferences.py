@@ -6,6 +6,7 @@ import sqlite3
 
 from daruv_style_lexicon import PHRASES, STYLE_KEYS
 from daruv_style_bank import stylize_productive
+from daruv_style_context import stylize_context
 from daruv_style_slang import END as SLANG_BOUNDARY, RAW_STYLE, slang_clause
 
 FEEDBACK_REASONS = {
@@ -106,16 +107,6 @@ def _fallback(text, pieces, style):
     # phrases and Latin words verbatim; change only the surrounding tone.
     if len(text) > 500 or not any(CYRILLIC.search(p) for p in pieces[::2]):
         return text
-    if style == "funny":
-        for i in range(0, len(pieces), 2):
-            # One playful word, not full-message random capitalization.
-            match = re.search(r"(?<!\w)[а-яё]{5,}(?!\w)", pieces[i])
-            if match:
-                word = match.group()
-                mixed = "".join(c.upper() if n % 3 == 2 else c for n, c in enumerate(word))
-                pieces[i] = pieces[i][:match.start()] + mixed + pieces[i][match.end():]
-                return "".join(pieces)
-        return text + " 😄"
     if style in FALLBACK_SUFFIX:
         return text + FALLBACK_SUFFIX[style]
     if style in FALLBACK_PREFIX:
@@ -149,6 +140,9 @@ def stylize(raw, key):
                     if (entry := LEXICON.get(_key(clauses[i]))) is not None:
                         clauses[i] = _with_case(clauses[i], entry[STYLE_COLUMN[key]])
             return "".join(clauses)
+    if len(pieces) == 1:
+        if (contextual := stylize_context(text, key)) is not None:
+            return (stylize_productive(text, key) or contextual) if "?" in text else contextual
     if key == RAW_STYLE:
         if len(pieces) != 1:
             return text
