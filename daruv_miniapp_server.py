@@ -258,7 +258,7 @@ html,body{background:#111418;min-height:100%;overscroll-behavior-x:none}
 .tabs button svg{width:22px;height:22px}
 .tabs button.on{color:#ee88b2}.tabs button:active{transform:scale(.94)}
 .home-brand{gap:12px;padding:0;margin:6px 0 20px;min-height:54px}
-.home-brand img{width:56px;height:56px;border-radius:50%;object-fit:contain;filter:drop-shadow(0 3px 6px #0005)}
+.home-mark{padding:0;border:0;background:none;border-radius:50%;flex:none;display:grid;place-items:center;touch-action:manipulation}.home-brand img{width:56px;height:56px;border-radius:50%;object-fit:contain;filter:drop-shadow(0 3px 6px #0005)}
 .home-identity{flex:1;min-width:0}.home-brand h1{font-size:30px;font-weight:750;line-height:1.05;letter-spacing:-.04em}.home-kicker{display:none}
 .mus{position:relative;inset:auto;width:44px;height:44px;flex:none;border-radius:50%}
 #home-auto{padding:18px;margin:0 0 12px;border-radius:30px;overflow:hidden}
@@ -350,14 +350,13 @@ html,body{background:#111418;min-height:100%;overscroll-behavior-x:none}
 .msgs{max-width:620px;width:100%;margin:auto;box-sizing:border-box;gap:7px}.msgs .b{max-width:85%;overflow-wrap:anywhere;box-shadow:none}
 .msgs .in{border-radius:18px 18px 18px 7px}.msgs .out{border-radius:18px 18px 7px 18px}
 .shell{touch-action:pan-y}
-.orbit-key{display:block;margin:0 auto;background:none;color:var(--mut);border:0;min-width:44px;min-height:44px;cursor:pointer}.orbit-art{display:grid;place-items:center;font-size:52px;color:#edbedc;height:100px;animation:orbit-turn 4s ease-in-out infinite}@keyframes orbit-turn{50%{transform:perspective(380px) rotateY(145deg) scale(1.15)}}@media(prefers-reduced-motion:reduce){.orbit-art{animation:none}}
 </style></head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i></div>
 <audio id="bgm" loop preload="none"></audio>
 <main class="shell" id="shell">
   <section id="p-home" aria-labelledby="home-title">
-    <header class="brand home-brand"><img class="lg" alt="" width="49" height="49"><div class="home-identity"><h1 id="home-title">Daruv</h1><p class="home-kicker">Личный помощник</p></div><button class="mus glass hidden" id="mus" aria-label="Включить музыку" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button></header>
+    <header class="brand home-brand"><button type="button" class="home-mark" id="home-mark" aria-label="Логотип Daruv"><img class="lg" alt="" width="49" height="49"></button><div class="home-identity"><h1 id="home-title">Daruv</h1><p class="home-kicker">Личный помощник</p></div><button class="mus glass hidden" id="mus" aria-label="Включить музыку" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button></header>
     <div class="glass home-more"><button class="quick-row" type="button" id="open-reply" aria-haspopup="dialog"><span class="quick-icon" data-icon="chat" aria-hidden="true"></span><span class="quick-text"><b>Автоответчик</b></span><span class="quick-chevron" data-icon="next" aria-hidden="true"></span></button></div>
     <h2 class="home-catalog-title">Команды</h2>
     <div class="search"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><label class="sr-only" for="q">Поиск команды</label><input id="q" type="search" placeholder="Поиск команды" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="search-clear hidden" id="clear-search" aria-label="Очистить поиск"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
@@ -593,7 +592,6 @@ function renderMe(){
   $('me').innerHTML='<div class="pf glass">'+avatar(nm,d.id,d.photo)+'<h2>'+esc(nm)+'</h2><div class="nk">'+(d.username?'@'+esc(d.username):'ID '+esc(d.id))+'</div></div>'+
   (d.offline?'<div class="notice">Не удалось обновить профиль и подписку. Попробуй ещё раз.</div><button class="btn ghost w" data-reload-me="1">Обновить профиль</button>':'<div class="sb glass"><div class="sbt"><b style="font-size:17px">Daruv Plus</b>'+pill+'</div><div class="big2">'+big+'</div><div class="mut">'+mut+'</div><div class="bar" aria-hidden="true"><i style="width:'+pc+'%"></i></div>'+(btn?'<button class="btn w" data-pay="1">'+btn+'</button>':'')+'</div><div class="stats"><div class="stat glass"><span class="mut">Баланс</span><b>'+(d.balance||0)+' ★</b></div><div class="stat glass"><span class="mut">Сохранено чатов</span><b>'+(d.chats||0)+'</b></div></div>')+
   '<div class="profile-actions">'+(!d.offline&&d.bot?'<button class="btn ghost w" data-invite="1">Пригласить друга · +1 день Plus</button>':'')+
-  '<button class="orbit-key" type="button" aria-label="Созвездие Daruv" data-orbit="1">✦</button>'+
   (d.admin?'<button class="btn white w" data-admin="1">'+icon('shield',18)+'Админ-панель</button>':'')+'</div>';
 }
 var PAYING=false;
@@ -653,7 +651,6 @@ function openMessageStyle(){
 
 document.addEventListener('click',function(e){var n=e.target.nodeType===1?e.target:e.target.parentElement;if(!n||!n.closest)return;var el;
   if(n.closest('[data-invite]')){var link='https://t.me/'+ME.bot+'?start=ref_'+ME.id;var share='https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent('Подключай Daruv и попробуй Plus на час');if(tg&&tg.openTelegramLink)tg.openTelegramLink(share);else copy(link);return}
-  if(n.closest('[data-orbit]')){sheet('<div class="orbit-art" aria-hidden="true">✦</div><h3>Созвездие Daruv</h3><p>Ты нашёл скрытую команду. Напиши <b>.orbit</b> в личку боту.</p><button class="btn ghost w" data-close="1">Закрыть</button>');return}
   if(el=n.closest('#peer-open')){openPeer(el.dataset.peer);return}
   if(n.closest('[data-style-open]')){openMessageStyle();return}
   if(n.closest('#open-reply')){openReply();return}
@@ -751,7 +748,29 @@ function playUiSound(){
    osc.connect(gain);gain.connect(ctx.destination);osc.start(t);osc.stop(t+.12);osc.onended=function(){osc.disconnect();gain.disconnect()};
  }catch(e){}
 }
+function initBrandBonus(){
+ var taps=0,last=0,pending=false,finished=false;
+ $('home-mark').addEventListener('click',function(){
+   if(!INIT||pending||finished)return;
+   var now=Date.now();
+   taps=now-last>1800?1:taps+1;
+   last=now;
+   if(taps!==7)return;
+   taps=0;pending=true;
+   post('/api/bonus/redeem',{}).then(function(d){
+     finished=true;
+     if(d.status==='granted'){
+       toast('Пасхалка найдена! +1 день Daruv Plus');
+       loadMe();
+     }else if(d.status==='already'){toast('Этот бонус уже получен')}
+     else if(d.status==='forever'){toast('Пасхалка найдена. У тебя уже Plus навсегда')}
+   }).catch(function(e){toast(e&&e.error==='start_required'?'Сначала открой бота через /start':'Не удалось получить бонус. Попробуй ещё раз')})
+     .finally(function(){pending=false});
+ });
+}
+
 function initUiGestures(){
+ initBrandBonus();
  document.addEventListener('click',function(e){
    var button=e.target.closest&&e.target.closest('button');
    if(button&&!button.disabled&&button.id!=='ui-sound')playUiSound();
@@ -2015,6 +2034,14 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
                         return self._json(home_settings(conn, uid))
                     except ValueError:
                         return self._json({"error":"bad_request"},400)
+            if path == "/api/bonus/redeem":
+                if body:
+                    return self._json({"error":"bad_request"},400)
+                with closing(db_connect()) as conn:
+                    status = prefs.redeem_discovery_day(conn, uid, int(time.time()))
+                if status == "start_required":
+                    return self._json({"error":status},404)
+                return self._json({"status":status})
             if path == "/api/preferences":
                 key, value = body.get("key"), body.get("value")
                 if key not in ("style", "sound") or (key == "style" and not isinstance(value,str)):

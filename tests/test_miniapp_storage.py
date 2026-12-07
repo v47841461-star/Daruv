@@ -136,6 +136,32 @@ class MiniAppStorageIntegrationTests(unittest.TestCase):
         self.assertIn(self.request("/api/admin/backup/ticket", uid=self.app.ADMIN_ID,
                                    body={"name": "example.zip"})[0], (400, 404))
 
+    def test_discovery_bonus_is_authenticated_atomic_and_one_per_user(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        path = "/api/bonus/redeem"
+        self.assertEqual(self.request(path, body={})[0], 401)
+        self.assertEqual(self.request(path, uid=987, body={})[0], 404)
+        self.assertEqual(self.request(path, uid=123, body={}), (200, {"status": "forever"}))
+        existing_end = int(time.time()) + 3600
+        with self.app.db_connect() as conn:
+            conn.execute("INSERT INTO users(user_id,plus_until) VALUES(?,?),(?,?)",
+                         (741, existing_end, 742, 0))
+
+        self.assertEqual(self.request(path, uid=741, body={"user_id": 742})[0], 400)
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            outcomes = list(executor.map(lambda _: self.request(path, uid=741, body={})[1]["status"], range(4)))
+        self.assertEqual(outcomes.count("granted"), 1)
+        self.assertEqual(outcomes.count("already"), 3)
+        before = int(time.time())
+        self.assertEqual(self.request(path, uid=742, body={}), (200, {"status": "granted"}))
+        self.assertEqual(self.request(path, uid=742, body={}), (200, {"status": "already"}))
+        with self.app.db_connect() as conn:
+            ends = dict(conn.execute("SELECT user_id,plus_until FROM users WHERE user_id IN (123,741,742)"))
+        self.assertEqual(ends[123], -1)
+        self.assertEqual(ends[741], existing_end + 86400)
+        self.assertTrue(before + 86400 <= ends[742] <= int(time.time()) + 86400)
+
     def test_settings_and_feedback_are_owner_scoped(self):
         self.assertEqual(self.request("/api/preferences", uid=123, body={"key":"style","value":"funny"})[0], 200)
         self.assertEqual(self.request("/api/me", uid=123)[1]["preferences"]["style"], "funny")

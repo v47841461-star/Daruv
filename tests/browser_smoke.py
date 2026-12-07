@@ -56,6 +56,8 @@ def run():
             data = me
         elif path in ("/api/shop/open", "/api/feedback"):
             data = {"ok": True}
+        elif path == "/api/bonus/redeem":
+            data = {"status": "granted"}
         elif path == "/api/preferences":
             field = request.post_data_json
             data = me.setdefault("preferences", {"style": "natural", "sound": False})
@@ -209,6 +211,13 @@ def run():
         page.locator('.command-open').first.click()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Expanded card overflow at 320px"
         page.screenshot(path=str(OUTPUT / "commands-narrow.png"), full_page=False)
+        mark = page.get_by_role('button', name='Логотип Daruv', exact=True)
+        for _ in range(6):
+            mark.click()
+        assert not any('/api/bonus/redeem' in str(req) for req in requests)
+        mark.click()
+        page.get_by_text('Пасхалка найдена! +1 день Daruv Plus', exact=True).wait_for()
+        assert sum('/api/bonus/redeem' in str(req) for req in requests) == 1
         assert not failures, failures
         print(json.dumps({"status": "passed", "requests": len(requests), "javascript_errors": failures,
                           "screenshots": str(OUTPUT), "browser": browser.version}, ensure_ascii=False))

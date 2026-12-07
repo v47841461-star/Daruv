@@ -47,6 +47,13 @@ window.fetch=function(input,options){
  const url=new URL(typeof input==='string'?input:input.url,'https://offline-preview.invalid'),path=url.pathname;
  let body={};try{body=JSON.parse(options&&options.body||'{}')}catch(e){}
  if(path==='/api/shop/open'||path==='/api/feedback')return response({ok:true});
+ if(path==='/api/bonus/redeem'){
+  if(me.plus.state==='forever')return response({status:'forever'});
+  if(me.discoveryRedeemed)return response({status:'already'});
+  const until=Math.max(Math.floor(Date.now()/1000),me.plus.until||0)+86400;
+  me.plus={state:'active',until,days:Math.ceil((until-Date.now()/1000)/86400)};
+  me.discoveryRedeemed=true;return response({status:'granted'});
+ }
  if(path==='/api/preferences'){me.preferences={style:'natural',sound:false,...me.preferences,[body.key]:body.value};return response(me.preferences)}
  if(path==='/api/peer'){const c=chats.find(c=>String(c.id)===url.searchParams.get('id'));return response(c?{...c,bio:'Демонстрационный профиль Daruv'}:{},c?200:404)}
  if(path==='/api/me')return response(me);

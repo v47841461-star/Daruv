@@ -88,3 +88,25 @@ def record(conn, uid, stage):
             conn.execute("INSERT OR IGNORE INTO daruv_activity VALUES(?,?)", (uid, stage))
     except sqlite3.Error as exc:
         logging.getLogger(__name__).warning("Could not record activity (%s)", type(exc).__name__)
+
+
+def redeem_discovery_day(conn, uid, now):
+    """Grant an account one 24-hour bonus atomically, never changing a lifetime plan."""
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT plus_until FROM users WHERE user_id=?", (uid,)).fetchone()
+        if row is None:
+            return "start_required"
+        if row[0] == -1:
+            return "forever"
+        added = conn.execute(
+            "INSERT INTO daruv_activity(user_id,stage) VALUES(?,?) ON CONFLICT(user_id,stage) DO NOTHING",
+            (uid, "discovery_day_v1"),
+        ).rowcount
+        if not added:
+            return "already"
+        conn.execute(
+            "UPDATE users SET plus_until=MAX(COALESCE(plus_until,0),?)+86400 WHERE user_id=?",
+            (now, uid),
+        )
+        return "granted"

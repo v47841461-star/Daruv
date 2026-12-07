@@ -3479,13 +3479,6 @@ async def funnel_report(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
-@router.message(F.chat.type=="private", F.text.lower()==".orbit")
-async def orbit(message: Message) -> None:
-    stars=("Большая Медведица","Лебедь","Орион","Кассиопея","Лира","Андромеда")
-    index=(message.from_user.id+int(time.time())//86400)%len(stars)
-    await message.answer(f"✦ <b>{stars[index]}</b>\nТвоё созвездие Daruv на сегодня.")
-
-
 @router.callback_query(F.data.startswith("prefs:"))
 async def native_preferences(callback: CallbackQuery,state: FSMContext) -> None:
     uid=callback.from_user.id
@@ -3510,15 +3503,13 @@ async def native_preferences(callback: CallbackQuery,state: FSMContext) -> None:
         key=action[6:];prefs.save(db.conn,uid,"style",key)
         await state.set_state(PreferenceStates.style_text)
         text=prefs.STYLES[key][0]+" · пришли фразу для оформления.";rows=[[back]]
-    elif action=="orbit":
-        text="✦ Ты нашёл созвездие Daruv. Напиши боту <code>.orbit</code>.";rows=[[back]]
     else:
         if action=="sound":
             cfg=prefs.save(db.conn,uid,"sound",not cfg["sound"])
         text="<b>Настройки Daruv</b>"
         rows=[[styled_btn("Автоответчик",callback_data="prefs:reply"),styled_btn("Стиль сообщения",callback_data="prefs:styles")],
               [styled_btn("Звуки интерфейса · "+("вкл" if cfg["sound"] else "выкл"),callback_data="prefs:sound")],
-              [styled_btn("Чаты",callback_data="history:0"),styled_btn("✦",callback_data="prefs:orbit")],
+              [styled_btn("Чаты",callback_data="history:0")],
               [styled_btn("В профиль",callback_data="profile")]]
     await render_screen(callback.bot,uid,text,InlineKeyboardMarkup(inline_keyboard=rows),callback=callback)
     await callback.answer()
