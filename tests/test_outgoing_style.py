@@ -66,9 +66,16 @@ class OutgoingStyleTests(unittest.IsolatedAsyncioTestCase):
     async def test_raw_style_requires_separate_opt_in(self):
         msg = self.message(text="Бро, это имба!")
         prefs.save(self.conn, 12, "outgoing_style", "bold")
-        self.assertNotIn("охуенно", (await self.apply(self.bot, msg, 12)).text)
+        plain = (await self.apply(self.bot, msg, 12)).text
+        content=plain.casefold()
+        for mark in prefs.INLINE["bold"]:
+            content=content.replace(" "+mark+" "," ")
+        self.assertIn(msg.text.casefold(), content)
+        self.assertNotRegex(plain.casefold(), r"бля[дт]?")
         prefs.save(self.conn, 12, "outgoing_style", "bold_raw")
-        self.assertEqual((await self.apply(self.bot, msg, 12)).text, "Это охуенно!")
+        raw = (await self.apply(self.bot, msg, 12)).text
+        self.assertTrue(raw.endswith(msg.text))
+        self.assertRegex(raw, r"^Бля(?:дь|ть)?, ")
 
     async def test_no_bot_messages_commands_forwarded_formatted_or_foreign_messages(self):
         prefs.save(self.conn,12,"outgoing_style","funny")
@@ -90,12 +97,9 @@ class OutgoingStyleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(await self.apply(self.bot,msg,12),msg)
         self.assertEqual(self.bot.edit_message_text.await_count,1)
 
-    async def test_keyboard_slang_edits_but_fragments_do_not(self):
-        prefs.save(self.conn, 12, "outgoing_style", "bold")
-        for text in ("Тупой", "Я какую", "Или от"):
-            msg = self.message(text=text)
-            self.assertIs(await self.apply(self.bot, msg, 12), msg)
-        self.bot.edit_message_text.assert_not_called()
-        msg = self.message(text="Чё как там?")
-        self.assertEqual((await self.apply(self.bot, msg, 12)).text, "Ну как ты?")
+    async def test_words_stay_the_same_in_plain_outgoing_text(self):
+        prefs.save(self.conn, 12, "outgoing_style", "funny")
+        msg = self.message(text="Смешное")
+        result = await self.apply(self.bot, msg, 12)
+        self.assertIn("смЕшНоЕ", result.text)
         self.bot.edit_message_text.assert_awaited_once()

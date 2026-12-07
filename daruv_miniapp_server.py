@@ -631,7 +631,7 @@ function styleRow(k,style){
 }
 function openMessageStyle(){
  var choices=messageStyleCatalog(),style=savedMessageStyle();
- sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button type="button" class="sheet-done style-reset" id="style-reset"'+(style==='natural'?' disabled':'')+'>Убрать</button><button type="button" class="sheet-done style-close" data-close="1" aria-label="Закрыть">×</button></div><p class="style-heading-note">Стиль меняет твои обычные исходящие сообщения в чатах, подключённых к Daruv. Без ИИ.</p><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return styleRow(k,style)}).join('')+'</div>');
+ sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button type="button" class="sheet-done style-reset" id="style-reset"'+(style==='natural'?' disabled':'')+'>Убрать</button><button type="button" class="sheet-done style-close" data-close="1" aria-label="Закрыть">×</button></div><p class="style-heading-note">Стиль оформляет твои исходящие, не заменяя слова. Мат добавляется только в стиле «Дерзкий с матом».</p><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return styleRow(k,style)}).join('')+'</div>');
  var panel=$('ov').querySelector('.sheet');panel.classList.add('daruv-style-sheet');
  var reset=$('style-reset'),list=$('style-choices'),busy=false;
  var buttons=Array.prototype.slice.call(list.querySelectorAll('button[data-style-choice]'));

@@ -74,11 +74,14 @@ ctx.flush = async () => {for (let i=0; i<10; i++) await Promise.resolve()};
 
 @unittest.skipUnless(NODE, "Node.js is required to exercise the shipped JavaScript")
 class MiniAppCatalogTests(unittest.TestCase):
-    def test_style_examples_are_generated_from_the_bot_dictionary(self):
-        from daruv_preferences import STYLE_EXAMPLE, style_examples, stylize
+    def test_style_examples_are_generated_by_the_bot_formatter(self):
+        from daruv_preferences import INLINE, STYLE_EXAMPLE, style_examples, stylize
         self.assertEqual(run_js("", "STYLE_DEMOS"),
                          style_examples())
-        self.assertIn("Спасибо, выручил", stylize(STYLE_EXAMPLE,"funny"))
+        surface = stylize(STYLE_EXAMPLE,"funny").casefold()
+        for mark in INLINE["funny"]:
+            surface=surface.replace(" "+mark+" "," ")
+        self.assertIn(STYLE_EXAMPLE.casefold(), surface)
 
     @classmethod
     def setUpClass(cls):

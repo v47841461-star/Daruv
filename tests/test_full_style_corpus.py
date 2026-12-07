@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 import zlib
 
-import daruv_preferences as prefs
+import daruv_style_legacy as prefs
 from daruv_corpus_reader import lookup
 from tools.index_style_corpus import SCHEMA
 

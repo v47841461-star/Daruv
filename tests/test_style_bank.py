@@ -2,7 +2,7 @@
 import gzip
 import unittest
 
-import daruv_preferences as prefs
+import daruv_style_legacy as prefs
 import daruv_style_bank as bank
 from tools.build_style_bank import build
 

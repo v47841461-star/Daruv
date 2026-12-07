@@ -1,14 +1,10 @@
 """Small account settings shared by the Telegram bot and Mini App."""
 import json
+from hashlib import blake2s
 import logging
 import re
 import sqlite3
 
-from daruv_corpus_reader import lookup as lookup_full_corpus
-from daruv_style_lexicon import PHRASES, STYLE_KEYS
-from daruv_style_bank import stylize_productive
-from daruv_style_context import stylize_context
-from daruv_style_slang import END as SLANG_BOUNDARY, RAW_STYLE, slang_clause
 
 FEEDBACK_REASONS = {
     "settings": "Не нашёл настройки",
@@ -29,7 +25,8 @@ def save_feedback(conn, uid, reason):
                      (uid, reason))
 
 
-# User-visible names; the phrase data lives in daruv_style_lexicon.py.
+# Stable user settings; formatting does not depend on a phrase database.
+RAW_STYLE = "bold_raw"
 STYLES = {
     "natural": ("Без стиля", "◯"), "funny": ("Смешной", "🤣"),
     "cute": ("Милый", "💕"), "confident": ("Уверенный", "😎"),
@@ -52,124 +49,108 @@ CRITICAL = re.compile(
     r"не могу дышать|навредить себе|мне плохо)\b", re.IGNORECASE,
 )
 
-def _key(text):
-    return " ".join(text.casefold().replace("ё", "е").split())
+LETTER_WORD = re.compile(r"(?<!\w)([A-Za-zА-Яа-яЁё]+)(?!\w)")
+SWEAR = re.compile(r"\b(?:бл(?:я|я[дт]ь)|сука|нахуй|пизд\w*|оху\w*|заеб\w*)\b",re.I)
+PAIRS = {
+    "funny": (("😆 ", " 😸"), ("🤣 ", " 😹"), ("🤭 ", " 😂")),
+    "cute": (("♡ ", " 🫧"), ("🎀 ", " ♡"), ("💕 ", " ♡")),
+    "kind": (("", " 🫶"), ("", " ☀️"), ("", " 🤍")),
+    "smart": (("〔", "〕"), ("• ", ""), ("⟦", "⟧")),
+    "beautiful": (("✦ ", " ✦"), ("⋆ ", " ⋆"), ("✨ ", " ✧")),
+    "bold": (("⚡ ", ""), ("", " 🔥"), ("» ", "")),
+    "lazy": (("", " 💤"), ("", " …"), ("", " 😴")),
+    "gentle": (("🌸 ", " ♡"), ("", " 🌷"), ("❀ ", " ❀")),
+}
+RAW_PREFIXES = ("Блять, ", "Бля, ", "Блядь, ")
+INLINE = {
+    "funny": ("✦", "☆", "✧"), "cute": ("♡", "୨୧"),
+    "confident": ("›", "»"), "kind": ("☀", "✿"),
+    "smart": ("·", "∙"), "beautiful": ("✧", "⋆"),
+    "bold": ("✦", "ϟ"), "lazy": ("…",), "gentle": ("❀", "♡"),
+}
+GLUE = {
+    "не", "ни", "без", "для", "под", "над", "перед", "через", "из", "до",
+    "после", "в", "на", "к", "с", "у", "о", "об", "от", "по", "за", "про",
+    "может", "будет", "очень", "только", "это",
+}
+INLINE_GAP = re.compile(r"[,.!?…]?( +)")
 
 
-def _load_phrases():
-    result = {}
-    standalone = set()
-    for line in PHRASES.strip().splitlines():
-        origins, *variants = line.strip().split("|")
-        if len(variants) != len(STYLE_KEYS) or not all(variants):
-            raise ValueError(f"Bad style dictionary row: {origins}")
-        whole = origins.startswith("!")
-        for alias in origins.lstrip("!").split("/"):
-            name = _key(alias)
-            entry = tuple(variants)
-            if name in result and result[name] != entry:
-                raise ValueError(f"Conflicting style aliases: {name}")
-            result[name] = entry
-            if whole:
-                standalone.add(name)
-    return result, standalone
+
+def _styled_case(word, mode, first):
+    # Keep acronyms and identifiers intact; alter only the letter case.
+    if word.isupper() and len(word) > 1:
+        return word
+    if mode == "funny" and len(word) >= 3:
+        return "".join(c.upper() if i>=2 and i%2==0 else c.lower()
+                       for i,c in enumerate(word))
+    if mode in {"cold","lazy","cute","gentle"} and first:
+        return word[:1].lower() + word[1:]
+    if mode in {"bold","confident"} and first and len(word)>=3:
+        return word.upper()
+    return word
 
 
-LEXICON, STANDALONE = _load_phrases()
-STYLE_COLUMN = dict(zip(STYLE_KEYS, range(len(STYLE_KEYS))))
-CLAUSE_WORD = re.compile(r"^[^\w]*$", re.UNICODE)
-CLAUSE_BREAK = re.compile(r"[.!?…\n][ \t]*$")
-PHRASE_MATCH = re.compile(
-    r"(?<![\w-])(?:" + "|".join(
-        re.escape(alias).replace(r"\ ", r"[ \t]+").replace("е", "[её]")
-        for alias in sorted(LEXICON, key=lambda a: (len(a), a), reverse=True)
-    ) + r")(?![\w-])",
-    re.IGNORECASE,
-)
-
-
-def _with_case(original, alternate):
-    if original.isupper():
-        return alternate.upper()
-    if original and original[0].islower():
-        return alternate[:1].lower() + alternate[1:]
-    return alternate
+def _inner_accent(body, style, seed):
+    marks=INLINE.get(style)
+    if not marks or "\n" in body:
+        return body
+    words=list(LETTER_WORD.finditer(body))
+    if len(words)<3:
+        return body
+    candidates=[]
+    for left,right in zip(words,words[1:]):
+        gap=INLINE_GAP.fullmatch(body,left.end(),right.start())
+        if not gap:
+            continue
+        before,after=left[0].casefold(),right[0].casefold()
+        # Don't insert into "не хочу", "в 15:00", dates or punctuation-only gaps.
+        if len(before)>=3 and len(after)>=3 and before not in GLUE and after not in GLUE:
+            candidates.append(gap.start(1))
+    if not candidates:
+        return body
+    closest=sorted(candidates,key=lambda x:abs(len(body)//2-x))[:3]
+    index=closest[seed % len(closest)]
+    mark=marks[(seed // len(closest)) % len(marks)]
+    return body[:index] + " " + mark + body[index:]
 
 
 def stylize(raw, key):
-    text = raw.strip()
-    if not text or key not in STYLES or key == "natural" or text.startswith((".", "/", "!")) or CRITICAL.search(text):
+    """Style only the surface of an opted-in message. Never rewrite its words."""
+    if not raw or key not in STYLES or key == "natural":
         return raw
-    pieces = PROTECTED.split(text)
-    if len(pieces) == 1 and (archived := lookup_full_corpus(None, text, key)) is not None:
-        return archived if archived != text else raw
-    if len(pieces) == 1:
-        clauses = SLANG_BOUNDARY.split(text)
-        slang_changed = False
-        for i in range(0, len(clauses), 2):
-            clause = clauses[i]
-            if not clause or (key != RAW_STYLE and _key(clause) in LEXICON):
-                continue
-            if (new := slang_clause(clause, key)) is not None:
-                clauses[i] = new
-                slang_changed = True
-        if slang_changed:
-            # Give untouched known clauses their regular style in mixed messages.
-            if key != RAW_STYLE:
-                for i in range(0, len(clauses), 2):
-                    if (entry := LEXICON.get(_key(clauses[i]))) is not None:
-                        clauses[i] = _with_case(clauses[i], entry[STYLE_COLUMN[key]])
-            return "".join(clauses)
-    if len(pieces) == 1:
-        if (contextual := stylize_context(text, key)) is not None:
-            return (stylize_productive(text, key) or contextual) if "?" in text else contextual
-    if key == RAW_STYLE:
-        if len(pieces) != 1:
-            return raw
-        return stylize(raw, "bold")
-    index = STYLE_COLUMN[key]
-    found = False
-    offset = 0
-
-    for j, piece in enumerate(pieces):
-        start = offset
-        offset += len(piece)
-        if j % 2:
-            continue
-        def choose(match):
-            nonlocal found
-            value = match.group()
-            alias = _key(value)
-            if alias in STANDALONE:
-                if not (CLAUSE_WORD.fullmatch(text[:start + match.start()]) and
-                        CLAUSE_WORD.fullmatch(text[start + match.end():])):
-                    return value
-            else:
-                before = text[:start + match.start()]
-                if not (CLAUSE_WORD.fullmatch(before) or CLAUSE_BREAK.search(before) or
-                        ("," in before and before.rstrip().endswith(","))):
-                    return value
-            after = text[start + match.end():]
-            # Do not replace the first half of a sentence if a longer
-            # grammatical construction follows that the dictionary didn't cover.
-            if re.match(r"[ \t]+[а-яёa-z]", after, re.IGNORECASE):
-                return value
-            found = True
-            return _with_case(value, LEXICON[alias][index])
-        pieces[j] = PHRASE_MATCH.sub(choose, piece)
-
-    if found:
-        return "".join(pieces)
-    if len(pieces) == 1:
-        expanded = stylize_productive(text, key)
-        if expanded is not None:
-            return expanded
-    return raw
+    text=raw.strip()
+    if (not text or text.startswith((".", "/", "!")) or PROTECTED.search(text)
+            or CRITICAL.search(text)):
+        return raw
+    if not any(len(m[0])>=3 for m in LETTER_WORD.finditer(text)):
+        return raw
+    if key == "bold_raw" and SWEAR.search(text):
+        return raw
+    # Stable pseudo-random variation by text, so a retried Telegram update
+    # cannot get a different decoration. The hash is never stored or sent.
+    seed=int.from_bytes(blake2s((key+"\0"+text).encode(),digest_size=2).digest(),"big")
+    visited=False
+    def adjust(match):
+        nonlocal visited
+        value=_styled_case(match[0],key,not visited)
+        visited=True
+        return value
+    body=_inner_accent(LETTER_WORD.sub(adjust,text), key, seed)
+    if key == "bold_raw":
+        lead,tail=RAW_PREFIXES[seed % len(RAW_PREFIXES)],""
+    elif key in PAIRS:
+        group=PAIRS[key]
+        lead,tail=group[seed % len(group)]
+    else:
+        lead=tail=""
+    left=raw[:len(raw)-len(raw.lstrip())]
+    right=raw[len(raw.rstrip()):]
+    return left + lead + body + tail + right
 
 
 def style_examples():
-    return {key: stylize("Это очень круто! Спасибо за помощь."
-                         if key == RAW_STYLE else STYLE_EXAMPLE, key) for key in STYLES}
+    return {key: stylize(STYLE_EXAMPLE, key) for key in STYLES}
 
 
 def render_style_examples(html):

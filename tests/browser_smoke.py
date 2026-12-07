@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from daruv_preferences import render_style_examples
+from daruv_preferences import render_style_examples, style_examples
 OUTPUT = ROOT / "docs" / "preview"
 
 
@@ -210,7 +210,7 @@ def run():
 
         page.locator('#home-style-open').click()
         assert page.locator('#style-input, #style-copy').count() == 0
-        page.locator('[data-style-choice="funny"]').get_by_text("Здарова! Спасибо, выручил, ответ будет в следующей серии.",exact=True).wait_for()
+        page.locator('[data-style-choice="funny"]').get_by_text(style_examples()["funny"],exact=True).wait_for()
         page.locator('[data-style-choice="funny"]').click()
         page.locator('[data-style-choice="funny"][aria-pressed="true"]').wait_for()
         assert me["preferences"]["outgoing_style"] == "funny"

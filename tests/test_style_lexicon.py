@@ -1,7 +1,7 @@
 """Regression cases for meaning, punctuation, and the size of the offline phrasebook."""
 import unittest
 
-import daruv_preferences as prefs
+import daruv_style_legacy as prefs
 from daruv_style_lexicon import PHRASES
 
 
