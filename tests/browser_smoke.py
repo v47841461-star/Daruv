@@ -149,7 +149,7 @@ def run():
         page.screenshot(path=str(OUTPUT / "chats-mobile.png"), full_page=False)
         page.locator('[data-chat="100"]').click()
         page.locator('#view.on').wait_for()
-        assert "Тест удалённого сообщения" in page.locator("#view").inner_text()
+        page.locator("#view").get_by_text("Тест удалённого сообщения", exact=True).wait_for()
         page.locator("#back").click()
 
         page.locator('#tabs [data-t="me"]').click()
@@ -158,6 +158,17 @@ def run():
         page.locator("[data-pay]").first.click()
         page.locator("[data-buy]").first.wait_for()
         assert page.locator("[data-buy]").count() == 3, "Missing payment plan"
+        for width in (390, 320):
+            page.set_viewport_size({"width": width, "height": 844})
+            actions = page.locator(".plan-actions .btn")
+            first, second = [actions.nth(n).bounding_box() for n in range(2)]
+            assert first and second and second["y"] - (first["y"] + first["height"]) >= 8
+            assert abs(first["width"] - second["width"]) <= 1
+            right_edges = [round(x["x"] + x["width"], 1)
+                           for x in (p.bounding_box() for p in page.locator(".plan .pr").all())]
+            assert all(edge == right_edges[0] for edge in right_edges), right_edges
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width": 390, "height": 844})
         page.locator("[data-buy]").first.click()
         page.wait_for_function("window.lastInvoice !== undefined")
         page.keyboard.press("Escape")
@@ -167,6 +178,29 @@ def run():
         page.screenshot(path=str(OUTPUT / "admin-mobile.png"), full_page=True)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Admin horizontal overflow"
         page.locator("#aback").click()
+
+        me["plus"] = {"state": "none"}  # Check the free-account CTA after the paid checks.
+        page.locator('#tabs [data-t="home"]').click()
+        page.emulate_media(reduced_motion="no-preference")
+        page.evaluate("""() => {
+            const node = document.querySelector('#shell');
+            function touch(type, x) {
+                const p = new Touch({identifier: 1, target: node, clientX: x, clientY: 210});
+                node.dispatchEvent(new TouchEvent(type,
+                    {bubbles: true, touches: type === 'touchend' ? [] : [p], changedTouches: [p]}));
+            }
+            touch('touchstart', 275);
+            touch('touchmove', 190);
+            if (getComputedStyle(document.querySelector('#p-home')).transform !== 'none') {
+                throw new Error('Current tab moves before swipe release');
+            }
+            touch('touchend', 145);
+        }""")
+        page.locator('#tabs [data-t="chats"][aria-current="page"]').wait_for()
+        assert page.locator('#p-chats').evaluate("e => getComputedStyle(e).animationName") == "none"
+        page.wait_for_timeout(350)  # let the synthetic click-suppression window end
+        page.locator('#tabs [data-t="me"]').click()
+        page.get_by_role('button', name='Купить Daruv Plus', exact=True).wait_for()
 
         page.locator('#tabs [data-t="home"]').click()
         page.set_viewport_size({"width": 320, "height": 700})

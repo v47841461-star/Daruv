@@ -162,7 +162,7 @@ ME = {id: 42, name: '<Alice>', username: 'alice', photo: '', balance: 17, chats:
       prices: {unlimited: 200, '30d': 50, '7d': 20}, plus: {state: 'none'}};
 renderMe();
 assert($('me').innerHTML.includes('&lt;Alice&gt;'));
-assert($('me').innerHTML.includes('Открыть Daruv Plus'));
+assert($('me').innerHTML.includes('Купить Daruv Plus'));
 ME.plus = {state:'active', days:7, until:2000000000}; renderMe();
 assert($('me').innerHTML.includes('Ещё 7 дней'));
 assert($('me').innerHTML.includes('Продлить Plus'));
