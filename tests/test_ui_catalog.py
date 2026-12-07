@@ -73,6 +73,14 @@ ctx.flush = async () => {for (let i=0; i<10; i++) await Promise.resolve()};
 
 @unittest.skipUnless(NODE, "Node.js is required to exercise the shipped JavaScript")
 class MiniAppCatalogTests(unittest.TestCase):
+    def test_message_styles_match_text_bot_and_preserve_links(self):
+        from daruv_preferences import STYLES, stylize
+        sample = "Приветик, спасибо! @Daruv https://example.com/Hello"
+        actual = run_js("", "Object.fromEntries(Object.keys(STYLE_WORDS).map(k=>[k,messageStyle("+json.dumps(sample)+",k)]))")
+        self.assertEqual(actual, {k: stylize(sample,k) for k in STYLES})
+        self.assertNotIn("икИк", actual["funny"])
+        self.assertNotEqual(actual["funny"], sample)
+
     @classmethod
     def setUpClass(cls):
         cls.catalog = run_js("", "C")
@@ -131,17 +139,17 @@ $('q').value = '.dox'; FILT = 'base'; renderCmds();
 assert($('list').innerHTML.includes('data-c=".dox"'));
 FILT = 'plus'; renderCmds();
 assert(!$('list').innerHTML.includes('data-c=".dox"'));
-$('q').value = '.afk'; FILT = 'base'; renderCmds();
-assert(!$('list').innerHTML.includes('data-c=".afk"'));
+$('q').value = '.tts'; FILT = 'base'; renderCmds();
+assert(!$('list').innerHTML.includes('data-c=".tts Привет!"'));
 FILT = 'plus'; renderCmds();
-assert($('list').innerHTML.includes('data-c=".afk"'));
-$('q').value = '.pick'; FILT = 'base'; renderCmds();
-assert($('list').innerHTML.includes('data-c=".pick пицца | суши | шаурма"'));
+assert($('list').innerHTML.includes('data-c=".tts Привет!"'));
+$('q').value = '.time'; FILT = 'base'; renderCmds();
+assert($('list').innerHTML.includes('data-c=".time токио"'));
 $('q').value = ''; FILT = 'base'; renderCmds();
-assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 23);
+assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 11);
 FILT = 'plus'; renderCmds();
-assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 21);
-assert($('list').innerHTML.includes(G.auto));
+assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 10);
+assert($('list').innerHTML.includes(G.tools));
 assert($('list').innerHTML.includes(G.privacy));
 assert(!$('list').innerHTML.includes('data-c=".ai"'));
 assert(!$('list').innerHTML.includes('data-c=".fix"'));
@@ -161,11 +169,11 @@ assert($('me').innerHTML.includes('Продлить Plus'));
 ME.plus = {state:'forever'}; renderMe();
 assert($('me').innerHTML.includes('Твой безлимит'));
 api = () => Promise.resolve({locked:true, chats:[]});
-loadChats(); await flush();
+loadChats(true); await flush();
 assert($('chats').innerHTML.includes('data-pay'));
 api = () => Promise.resolve({locked:false, chats:[{id:73, name:'<Bob>', username:'bob', del:2,
   last:{t:'Hello',k:'text',ts:1700000000,d:0,o:1}}]});
-loadChats(); await flush();
+loadChats(true); await flush();
 assert($('chats').innerHTML.includes('data-chat="73"'));
 assert($('chats').innerHTML.includes('&lt;Bob&gt;'));
 assert($('chats').innerHTML.includes('Hello'));
@@ -191,11 +199,11 @@ assert.strictEqual(homeAutoPayload(' ').delayed,false);
 
     def test_command_previews_are_local_and_only_rendered_when_open(self):
         run_js(r"""
-$('q').value='.calc'; FILT='plus'; OPEN=null; renderCmds();
+$('q').value='.stt'; FILT='plus'; OPEN=null; renderCmds();
 assert(!$('list').innerHTML.includes('class="cmd-preview"'));
-OPEN=C.find(x=>x[1].split(' ')[0]==='.calc')[1]; renderCmds();
+OPEN=C.find(x=>x[1].split(' ')[0]==='.stt')[1]; renderCmds();
 assert.strictEqual(($('list').innerHTML.match(/class="cmd-preview"/g)||[]).length,1);
-assert($('list').innerHTML.includes('>6</span>'));
+assert($('list').innerHTML.includes('Голосовое, на которое ты ответил'));
 for(const c of C){const p=commandPreview(c);assert(p.includes('demo-request'));assert(p.includes('demo-result'));assert(!p.includes('<video'));assert(!p.includes('<script'));}
 """)
 

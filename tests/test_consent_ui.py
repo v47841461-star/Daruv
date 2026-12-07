@@ -61,29 +61,25 @@ async function prepare(x,kind){
    assert.equal(calls.posts.length,0,'opening the page must not transfer data');
    for(const state of ['granted','denied','prompt']){
     const fresh=setup(kind,state);await tick();
-    assert.equal(fresh.calls.permissions,state==='prompt'?1:0);
-    if(state==='prompt'){fresh.calls.pending();await tick();assert.equal(fresh.el(kind==='photo'?'photo':'geo-preview').hidden,false)}
+    assert.equal(fresh.calls.permissions,0);
     assert.equal(fresh.calls.posts.length,0);
    }
   }
   if(input.scenario==='preview'){
-   el('start').click();assert.equal(calls.permissions,1);calls.pending();await tick();
+   el('start').click();assert.equal(calls.permissions,1);
    if(kind==='photo'){
-    assert.equal(el('feed').hidden,true,'camera should close after the local snapshot');
-    assert.equal(el('photo').hidden,false,'snapshot preview must be visible');
-    assert.equal(calls.stops,1,'camera must stop after capture');
+    calls.pending();await tick();assert.equal(el('feed').hidden,false);
+    assert.equal(calls.posts.length,0);el('cancel').click();assert.equal(calls.stops,1);
    }else{
-    assert.equal(el('geo-preview').hidden,false);
-    assert.equal(el('coordinates').textContent,'55.75124, 37.61842');
+    el('cancel').click();calls.pending();await tick();
    }
-   assert.equal(calls.posts.length,0,'browser permission and preview must not auto-send');
-   el('cancel').click();assert.equal(calls.posts.length,0);
-   assert.equal(el('photo').hidden,true);assert.equal(el('geo-preview').hidden,true);
-   if(kind==='photo')assert.deepEqual(calls.revoked,['blob:fixture']);
+   assert.equal(calls.posts.length,0);
   }
   if(input.scenario==='send'){
-   await prepare(x,kind);assert.equal(calls.posts.length,0);
-   await el('send').click();assert.equal(calls.posts.length,1);
+   await prepare(x,kind);
+   if(kind==='photo'){assert.equal(calls.posts.length,0);await el('capture').click();}
+   await tick();assert.equal(calls.posts.length,0,'preview must never transfer data');
+   await el('send').click();await tick();assert.equal(calls.posts.length,1);
    const request=calls.posts[0];
    assert.equal(request.url,'/api/share/'+kind+'/token_fixture');
    assert.equal(request.options.method,'POST');assert.equal(request.options.credentials,'omit');
@@ -126,7 +122,7 @@ class ConsentUITests(unittest.TestCase):
         self.assertEqual(process.returncode, 0, process.stderr or process.stdout)
         self.assertEqual(process.stdout, "PASS")
 
-    def test_only_fresh_permission_prompt_on_load_and_no_transfer(self):
+    def test_page_load_never_requests_access_or_transfers(self):
         self.run_scenario("load")
 
     def test_preview_precedes_send_and_cancel_discards_local_data(self):

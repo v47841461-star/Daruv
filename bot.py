@@ -4,7 +4,7 @@ Daruv Bot (@daruv_bot) — минималистичный бот автомат�
 - Автоматическая установка и обновление необходимых библиотек при запуске
 - Цветные inline-кнопки: style = "primary" (синяя), "success" (зелёная), "danger" (красная)
 - Копирование текста в один клик (CopyTextButton)
-- Обязательная подписка на официальный канал и чат Daruv + реферальная система (30% на баланс)
+- Обязательная подписка на официальный канал и чат Daruv + + сутки Plus за подключившегося друга
 - Внутренний баланс с пополнением через Stars и оплатой Plus с баланса или звёздами
 - Профиль, двусторонняя тех. поддержка (фото, скриншоты, видео, голосовые, файлы)
 - Расширенная админ-панель: фото для всех экранов, редактор цен, «Написать», TikTok-режим
@@ -32,6 +32,7 @@ import socket
 import sqlite3
 import shutil
 import daruv_ai
+import daruv_preferences as prefs
 import daruv_downloads
 import subprocess
 import sys
@@ -70,11 +71,11 @@ def _pip_install(packages: list[str]) -> None:
 
 
 def _ensure_optional() -> None:
-    """Необязательные библиотеки для Plus-команд (.tts, .tr, .qr, .quote, .stt). Сбой установки не критичен."""
+    """Библиотеки для перевода, медиа и голосовых команд. Сбой установки не критичен."""
     wanted = [
         ("gtts", "gTTS"),
         ("deep_translator", "deep-translator"),
-        ("qrcode", "qrcode[pil]"),
+        ("imageio_ffmpeg", "imageio-ffmpeg"),
         ("PIL", "Pillow"),
         ("speech_recognition", "SpeechRecognition"),
         ("yt_dlp", "yt-dlp"),
@@ -194,7 +195,7 @@ BACKUP_RETENTION_COUNT: int = 30
 ALLOW_NEW_DATABASE: bool = os.getenv("DARUV_ALLOW_NEW_DATABASE", "0") == "1"
 
 # Нативная глубокая ссылка на раздел настроек Telegram (работает на iOS, iPadOS, Android и ПК)
-SETTINGS_URL: str = "tg://settings/edit"
+SETTINGS_URL: str = "tg://settings/business"
 
 # Ссылка на Mini App (HTTPS-домен хостинга, где запущен daruv_miniapp_server.py).
 # Задаётся переменной окружения MINIAPP_URL, например: https://your-domain.com
@@ -342,6 +343,11 @@ class AdminStates(StatesGroup):
 class SupportStates(StatesGroup):
     waiting_user_message = State()
     waiting_admin_reply = State()
+
+
+class PreferenceStates(StatesGroup):
+    reply = State()
+    style_text = State()
 
 
 class TopUpStates(StatesGroup):
@@ -654,34 +660,32 @@ class Database:
         self.conn.commit()
 
     def set_referrer_if_new(self, user_id: int, referrer_id: int) -> bool:
-        """Привязывает реферера, если у пользователя его ещё нет и это не он сам."""
         if user_id == referrer_id:
             return False
-        user = self.get_user(user_id)
-        ref = self.get_user(referrer_id)
-        if not user or not ref or user["referrer_id"] is not None:
-            return False
-        self.conn.execute(
-            "UPDATE users SET referrer_id = ?, ref_verified = 0 WHERE user_id = ?",
-            (referrer_id, user_id),
-        )
-        self.conn.commit()
-        return True
+        with self.conn:
+            return self.conn.execute(
+                "UPDATE users SET referrer_id=? WHERE user_id=? AND referrer_id IS NULL "
+                "AND is_connected=0 AND EXISTS (SELECT 1 FROM users WHERE user_id=?)",
+                (referrer_id, user_id, referrer_id),
+            ).rowcount == 1
 
     def verify_referral_if_pending(self, user_id: int) -> Optional[int]:
-        """
-        Засчитывает реферала ТОЛЬКО после того, как он подписался на канал и чат.
-        Возвращает referrer_id, если реферал был впервые подтверждён сейчас.
-        """
-        user = self.get_user(user_id)
-        if not user or not user["referrer_id"] or user["ref_verified"] == 1:
-            return None
-        self.conn.execute(
-            "UPDATE users SET ref_verified = 1 WHERE user_id = ?",
-            (user_id,),
-        )
-        self.conn.commit()
-        return int(user["referrer_id"])
+        with self.conn:
+            changed = self.conn.execute(
+                "UPDATE users SET ref_verified=1 WHERE user_id=? AND ref_verified=0 "
+                "AND is_connected=1 AND business_connection_id IS NOT NULL AND referrer_id IS NOT NULL "
+                "AND referrer_id<>user_id AND EXISTS (SELECT 1 FROM users r WHERE r.user_id=users.referrer_id)",
+                (user_id,),
+            ).rowcount
+            if not changed:
+                return None
+            referrer = self.get_user(user_id)["referrer_id"]
+            self.conn.execute(
+                "UPDATE users SET plus_until=CASE WHEN plus_until=-1 THEN -1 "
+                "ELSE MAX(COALESCE(plus_until,0),?)+86400 END WHERE user_id=?",
+                (int(time.time()), referrer),
+            )
+            return referrer
 
     def count_verified_referrals(self, referrer_id: int) -> int:
         row = self.conn.execute(
@@ -787,15 +791,6 @@ class Database:
                     )
 
                 referrer_id, bonus, referrer_balance = None, 0, None
-                if payer["referrer_id"] and payer["ref_verified"] == 1 and payer["referrer_id"] != user_id:
-                    bonus = (amount * REFERRAL_PERCENT) // 100
-                    if bonus > 0:
-                        referrer_id = int(payer["referrer_id"])
-                        conn.execute("INSERT INTO users (user_id, created_at) VALUES (?,?) ON CONFLICT(user_id) DO NOTHING",
-                                     (referrer_id, now))
-                        conn.execute("UPDATE users SET balance=balance+?, ref_earned=ref_earned+? WHERE user_id=?",
-                                     (bonus, bonus, referrer_id))
-                        referrer_balance = conn.execute("SELECT balance FROM users WHERE user_id=?", (referrer_id,)).fetchone()[0]
                 conn.execute(
                     "INSERT INTO star_payments (telegram_charge_id, provider_charge_id, user_id, invoice_payload, "
                     "currency, amount, referral_user_id, referral_amount, processed_at) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -896,15 +891,13 @@ class Database:
 
     def try_use_trial(self, user_id: int) -> bool:
         """Пробный час можно взять только один раз на пользователя."""
-        user = self.get_user(user_id)
-        if not user or user["trial_used"]:
-            return False
-        self.conn.execute("UPDATE users SET trial_used = 1 WHERE user_id = ?", (user_id,))
-        self.conn.commit()
-        self.grant_plus_seconds(user_id, 3600)
-        self.conn.execute("UPDATE users SET trial_until = plus_until WHERE user_id = ?", (user_id,))
-        self.conn.commit()
-        return True
+        now=int(time.time())
+        with self.conn:
+            return self.conn.execute(
+                "UPDATE users SET trial_used=1, trial_until=?+3600, plus_until=?+3600 "
+                "WHERE user_id=? AND trial_used=0 AND is_connected=1 AND stars_spent=0 AND plus_until>=0 AND plus_until<=?",
+                (now,now,user_id,now),
+            ).rowcount==1
 
     def get_all_users_paginated(self, page: int, per_page: int) -> tuple[list[sqlite3.Row], int]:
         total = self.conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
@@ -1133,9 +1126,9 @@ class Database:
         now = int(time.time())
         self.conn.execute(
             """
-            INSERT OR REPLACE INTO chat_log (
+            INSERT INTO chat_log (
                 owner_id, chat_id, message_id, is_out, content_type, text_content, file_id, ts
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(owner_id,chat_id,message_id) DO NOTHING
             """,
             (owner_id, chat_id, message_id, is_out, content_type, text_content, file_id, now),
         )
@@ -1722,8 +1715,7 @@ async def process_verified_referral(bot: Bot, user_id: int) -> None:
             text=(
                 f"✦ <b>Новый реферал засчитан!</b>\n"
                 f"───────────────\n"
-                f"○ Пользователь <b>{html.escape(tag)}</b> подписался на канал и чат.\n"
-                f"◇ Ты будешь получать <b>{REFERRAL_PERCENT}%</b> от всех его оплат на баланс!"
+                f"Друг <b>{html.escape(tag)}</b> подключил Daruv. Начислен 1 день Plus."
             ),
         )
 
@@ -2006,6 +1998,7 @@ def build_sub_gate_screen(missing: list[dict[str, str]]) -> tuple[str, InlineKey
     rows.append(
         [styled_btn("✓ Я подписался · Проверить", style="success", callback_data="sub:check")]
     )
+    rows.append([styled_btn("Нужна помощь",callback_data="feedback:ask")])
     return text, InlineKeyboardMarkup(inline_keyboard=rows), db.get_screen_photo("sub")
 
 
@@ -2014,12 +2007,9 @@ def build_onboarding_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Op
     text = (
         f"◈ <b>Подключи {tag}</b>\n"
         f"───────────────\n\n"
-        f"<b>Инструкция</b>\n"
-        f"○ <b>1.</b> Скопируй тег бота: <code>{tag}</code>\n"
-        f"○ <b>2.</b> Нажми на кнопку <b>«Настройки»</b> ниже\n"
-        f"○ <b>3.</b> Открой <i>Автоматизация чатов</i> (или <i>Telegram Business → Чат-боты</i>)\n"
-        f"○ <b>4.</b> Вставь <code>{tag}</code> и выдай доступ к сообщениям\n\n"
-        f"<i>После подключения главное меню откроется автоматически.</i>"
+        f"Скопируй <code>{tag}</code>, открой настройки и выбери «Автоматизация чатов» "
+        f"или «Telegram Business → Чат-боты». Вставь имя и подтверди подключение.\n\n"
+        f"Первый час Plus начнётся после подключения."
     ) + trial_card(user_id)
     rows: list[list[InlineKeyboardButton]] = [
         [
@@ -2031,7 +2021,7 @@ def build_onboarding_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Op
         ],
         [
             styled_btn(
-                "▷ Настройки · Автоматизация чатов",
+                "Открыть настройки бизнеса",
                 style="success",
                 url=SETTINGS_URL,
             )
@@ -2048,6 +2038,7 @@ def build_onboarding_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Op
             [styled_btn("◈ Перейти в меню (Admin)", style="danger", callback_data="menu")]
         )
 
+    rows.append([styled_btn("Не получается подключить",callback_data="feedback:ask")])
     photo_id = db.get_screen_photo("connect")
     return text, InlineKeyboardMarkup(inline_keyboard=rows), photo_id
 
@@ -2097,7 +2088,6 @@ def build_profile_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Optio
     balance = preset["balance"] if demo else (user["balance"] if user else 0)
     stars_spent = preset["spent"] if demo else (user["stars_spent"] if user else 0)
     ref_count = preset["refs"] if demo else db.count_verified_referrals(user_id)
-    ref_earned = preset["ref_earned"] if demo else (user["ref_earned"] if user else 0)
     shown_id = mask_id_for_tiktok(user_id)
     ref_link = f"https://t.me/{BOT_USERNAME}?start=ref_{user_id}"
 
@@ -2109,11 +2099,10 @@ def build_profile_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Optio
         f"⋆ Баланс: <b>{balance} ★</b>\n"
         f"⋆ Потрачено звёзд: <b>{stars_spent} ★</b>\n\n"
         f"<blockquote>"
-        f"✦ <b>Реферальная программа · {REFERRAL_PERCENT}%</b>\n"
-        f"Приглашай друзей по ссылке и получай <b>{REFERRAL_PERCENT}%</b> "
-        f"от их оплат прямо на свой баланс ★\n"
-        f"<i>Реферал засчитывается после подписки на официальный канал и чат Daruv.</i>\n\n"
-        f"○ Рефералов: <b>{ref_count}</b>  ·  Заработано: <b>{ref_earned} ★</b>"
+        f"✦ <b>День Plus за друга</b>\n"
+        f"Друг впервые запускает Daruv по твоей ссылке и подключает его к аккаунту. "
+        f"Тебе начисляется 1 день. Друг тоже может приглашать по своей ссылке.\n\n"
+        f"○ Приглашений засчитано: <b>{ref_count}</b>"
         f"</blockquote>"
     )
 
@@ -2121,9 +2110,10 @@ def build_profile_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Optio
         inline_keyboard=[
             [
                 styled_btn("✦ Пополнить", style="danger", callback_data="topup"),
-                styled_btn("◇ Реф. ссылка", copy_text=CopyTextButton(text=ref_link)),
+                styled_btn("Пригласить друга", url="https://t.me/share/url?" + urlencode({"url":ref_link,"text":"Подключай Daruv и попробуй Plus на час."})),
             ],
             [
+                styled_btn("Настройки", callback_data="prefs:home"),
                 styled_btn("◁ Меню", callback_data="menu"),
                 styled_btn("○ Поддержка", callback_data="support:start"),
             ],
@@ -2143,6 +2133,7 @@ def build_commands_hub() -> tuple[str, InlineKeyboardMarkup]:
         styled_btn("○ Обычные", style="success", callback_data="cmds:base"),
         styled_btn("✦ Plus команды", style="primary", callback_data="cmds:plus"),
     ]]
+    rows.append([styled_btn("Автоответчик", callback_data="prefs:reply"),styled_btn("Чаты",callback_data="history:0")])
     rows.append([styled_btn("◁ Главное меню", callback_data="menu")])
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -2165,11 +2156,6 @@ def build_commands_base() -> tuple[str, InlineKeyboardMarkup]:
         "<b>Чат и инструменты</b>\n"
         "<blockquote expandable><code>.mute 10m</code> · <code>.unmute</code>\n"
         "<code>.time город</code> · <code>.pass</code></blockquote>\n"
-        "<b>Игры и оформление</b>\n"
-        "<blockquote expandable><code>.compliment</code> · <code>.match имя | имя</code>\n"
-        "<code>.tod</code> · <code>.wish</code> · <code>.roll 2d6</code>\n"
-        "<code>.rand 1 100</code> · <code>.pick а | б</code> · <code>.rate что</code>\n"
-        "<code>.kao shrug</code> · <code>.clap</code> · <code>.mock</code> · <code>.spoiler</code></blockquote>"
     )
     rows = [[styled_btn("✦ Plus команды", style="primary", callback_data="cmds:plus")],
             [styled_btn("◁ Назад", callback_data="cmds")]]
@@ -2184,21 +2170,11 @@ def build_commands_plus(has_plus: bool) -> tuple[str, InlineKeyboardMarkup]:
         f"{status_line} · загрузки без дневного лимита\n\n"
         "<b>Чат и история</b>\n"
         "<blockquote expandable>△ Удалёнки — сохранённые удалённые сообщения\n"
-        "<code>.antimute</code> · <code>.editlog</code> · <code>.save</code>\n"
-        "<code>.secret 10</code> · <code>.afk причина</code> · <code>.react 🔥</code>\n"
-        "<code>.clear 10</code> · <code>.export</code> · <code>.stats</code></blockquote>\n"
-        "<b>Автоответы и планирование</b>\n"
-        "<blockquote expandable><code>.later 10m текст</code> · <code>.remind 30m текст</code>\n"
-        "<code>.tpl</code> · <code>.bday 25.12</code></blockquote>\n"
-        "<b>Автоответчик</b>\n"
-        "<blockquote>Главная → Автоответчик. Сохрани текст, и Daruv отправит его через 5 минут без твоего ответа.</blockquote>\n"
-        "<b>Текст и медиа</b>\n"
-        "<blockquote expandable><code>.tr en</code> · <code>.tts текст</code> · <code>.stt</code>\n"
-        "<code>.calc 2+2</code> · <code>.qr текст</code>\n"
-        "<code>.quote</code></blockquote>\n"
-        "<b>Фото и геопозиция</b>\n"
-        "<blockquote><code>.photo</code> — ссылка для отправки селфи с согласия получателя\n"
-        "<code>.geo</code> — запрос геопозиции с согласия получателя</blockquote>"
+        "<code>.antimute</code> · <code>.save</code> · <code>.react 🔥</code> · "
+        "<code>.clear 10</code> · <code>.export</code></blockquote>\n"
+        "<b>Голос и перевод</b>\n<blockquote><code>.tts Привет</code> · "
+        "<code>.stt en</code> · <code>.tr ru</code></blockquote>\n"
+        "<b>Поделиться</b>\n<blockquote><code>.photo</code> · <code>.geo</code></blockquote>"
     )
     rows: list[list[InlineKeyboardButton]] = []
     if not has_plus:
@@ -2242,7 +2218,7 @@ def build_shop_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup]:
         f"✓ <code>.antimute</code> · одна попытка восстановления сообщения\n"
         f"✓ <b>Удалёнки</b> · чтение удалённых сообщений\n"
         f"✓ <code>.clear</code> · мгновенная уборка чата\n"
-        f"✓ <code>.auto</code> и <code>.later</code> · автоответы и отложенные сообщения\n"
+        f"✓ Голосовые, расшифровка и перевод переписки\n"
         f"✓ Скачивание без дневного лимита\n"
         f"✓ Без подписи @daruv_bot под командами"
         f"</blockquote>\n\n"
@@ -2263,6 +2239,7 @@ def build_shop_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup]:
             styled_btn(f"○ 7 дней · {p_7} ★", callback_data="plan:7d"),
         ],
     ]
+    rows.append([styled_btn("Что помешало выбрать Plus?", callback_data="feedback:ask")])
     rows.append([styled_btn("◁ Назад", callback_data="menu")])
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -2466,12 +2443,15 @@ async def on_business_connection(event: BusinessConnection, bot: Bot) -> None:
     db.set_connection(user.id, event.id, event.is_enabled)
 
     if event.is_enabled:
+        prefs.record(db.conn,user.id,"connected")
+        await maybe_activate_trial(bot, user.id)
+        await process_verified_referral(bot, user.id)
         logger.info("Подключён аккаунт %s (@%s)", user.id, user.username)
         text, kb, photo_id = build_main_menu(user.id)
         await render_screen(
             bot=bot,
             user_id=user.id,
-            text=f"✓ <b>Бот успешно подключён!</b>\n\n{text}",
+            text=f"✓ <b>Daruv подключён</b>\nПопробуй .time в подключённом чате. В профиле есть ссылка для друзей.\n\n{text}",
             reply_markup=kb,
             photo_id=photo_id,
         )
@@ -2506,15 +2486,17 @@ async def cmd_start(
         )
         return
 
+    first_visit = db.get_user(u.id) is None
     user_row = db.upsert_user(u.id, u.username, u.full_name)
 
+    prefs.record(db.conn,u.id,"start")
     # Обработка реферального параметра (/start ref_123456)
     arg = (command.args or "").strip()
-    if arg.startswith("ref_"):
+    if first_visit and arg.startswith("ref_"):
         ref_str = arg[4:]
         if ref_str.isdigit():
             db.set_referrer_if_new(u.id, int(ref_str))
-    elif arg.isdigit():
+    elif first_visit and arg.isdigit():
         db.set_referrer_if_new(u.id, int(arg))
 
     # Проверяем обязательную подписку на официальный канал и чат Daruv
@@ -2524,7 +2506,7 @@ async def cmd_start(
         await render_screen(bot, u.id, text, kb, photo_id=photo_id)
         return
 
-    # Пользователь подписан на оба ресурса -> засчитываем реферала!
+    prefs.record(db.conn,u.id,"onboarding")
     await process_verified_referral(bot, u.id)
     await maybe_activate_trial(bot, u.id)
 
@@ -2568,7 +2550,7 @@ async def cb_sub_check(callback: CallbackQuery, bot: Bot) -> None:
         await render_screen(bot, u.id, text, kb, photo_id=photo_id, callback=callback)
         return
 
-    # Засчитываем реферала после подписки на оба ресурса
+    prefs.record(db.conn,u.id,"onboarding")
     await process_verified_referral(bot, u.id)
     await callback.answer("✓ Подписка подтверждена!")
 
@@ -2593,6 +2575,8 @@ async def cb_check_connection(callback: CallbackQuery, bot: Bot) -> None:
 
     user_row = db.get_user(u.id)
     if user_row and (user_row["is_connected"] or u.id == ADMIN_ID):
+        await process_verified_referral(bot,u.id)
+        await maybe_activate_trial(bot,u.id)
         await callback.answer("✓ Подключение активно")
         text, kb, photo_id = build_main_menu(u.id)
         await render_screen(bot, u.id, text, kb, photo_id=photo_id, callback=callback)
@@ -2924,6 +2908,7 @@ async def cb_cmds_plus(callback: CallbackQuery, bot: Bot) -> None:
 
 @router.callback_query(F.data == "shop")
 async def cb_shop(callback: CallbackQuery, bot: Bot) -> None:
+    prefs.record(db.conn,callback.from_user.id,"shop")
     text, kb = build_shop_screen(callback.from_user.id)
     await render_screen(
         bot,
@@ -3013,6 +2998,7 @@ async def cb_pay_from_balance(callback: CallbackQuery, bot: Bot) -> None:
 
 @router.callback_query(F.data.startswith("pay:stars:"))
 async def cb_buy_plan_stars(callback: CallbackQuery, bot: Bot) -> None:
+    prefs.record(db.conn,callback.from_user.id,"invoice")
     plan_key = callback.data.split(":")[2]
     plan = SHOP_PLANS.get(plan_key)
     if not plan:
@@ -3103,7 +3089,8 @@ async def on_successful_payment(message: Message, bot: Bot) -> None:
         logger.info("Повторная квитанция Stars уже обработана: user=%s", user_id)
         return
     # All credits are durable before the first notification/network await.
-    await notify_referrer_payment(bot, user_id, result)
+    if result.get("kind") == "plus":
+        prefs.record(db.conn,user_id,"paid")
 
     # 1. Пополнение баланса
     if result["kind"] == "topup":
@@ -3456,11 +3443,182 @@ def build_admin_home() -> tuple[str, InlineKeyboardMarkup]:
                 styled_btn("▷ Рассылка", style="primary", callback_data="adm:broadcast"),
                 styled_btn("△ Экстренные", style="danger", callback_data="adm:emerg"),
             ],
+            [styled_btn("Подключения и отзывы",callback_data="adm:funnel")],
             [styled_btn("▧ Резервные копии", style="primary", callback_data="adm:backups")],
             [styled_btn("◁ Главное меню", callback_data="menu")],
         ]
     )
     return text, kb
+
+
+
+
+
+@router.callback_query(F.data.startswith("feedback:"))
+async def feedback(callback: CallbackQuery) -> None:
+    reason=callback.data.split(":",1)[1]
+    if reason=="ask":
+        rows=[[styled_btn(label,callback_data="feedback:"+key)] for key,label in prefs.FEEDBACK_REASONS.items()]
+        await callback.message.answer("Что помешало? Можно выбрать одну причину.",reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    elif reason in prefs.FEEDBACK_REASONS:
+        prefs.save_feedback(db.conn, callback.from_user.id, reason)
+        await callback.message.edit_text("Спасибо. Твой ответ учтён.")
+    await callback.answer()
+
+
+@router.callback_query(F.data=="adm:funnel", F.from_user.id==ADMIN_ID)
+async def funnel_report(callback: CallbackQuery) -> None:
+    counts=dict(db.conn.execute("SELECT stage,COUNT(*) FROM daruv_activity GROUP BY stage"))
+    reasons=dict(db.conn.execute("SELECT reason,COUNT(*) FROM daruv_feedback GROUP BY reason"))
+    labels={"start":"Запустили бот","onboarding":"Прошли проверку подписки","connected":"Подключили бота","shop":"Открыли магазин","invoice":"Запросили счёт","paid":"Оплатили Plus звёздами"}
+    report=["<b>Люди на каждом шаге с момента обновления</b>"]
+    report.extend(f"{label} · {counts.get(key,0)}" for key,label in labels.items())
+    report.append("\n<b>Что помешало · ответы пользователей</b>")
+    report.extend(f"{label} · {reasons.get(key,0)}" for key,label in prefs.FEEDBACK_REASONS.items())
+    await callback.message.answer("\n".join(report))
+    await callback.answer()
+
+
+@router.message(F.chat.type=="private", F.text.lower()==".orbit")
+async def orbit(message: Message) -> None:
+    stars=("Большая Медведица","Лебедь","Орион","Кассиопея","Лира","Андромеда")
+    index=(message.from_user.id+int(time.time())//86400)%len(stars)
+    await message.answer(f"✦ <b>{stars[index]}</b>\nТвоё созвездие Daruv на сегодня.")
+
+
+@router.callback_query(F.data.startswith("prefs:"))
+async def native_preferences(callback: CallbackQuery,state: FSMContext) -> None:
+    uid=callback.from_user.id
+    action=callback.data.split(":",1)[1]
+    await state.clear()
+    cfg=prefs.settings(db.conn,uid)
+    back=styled_btn("Назад",callback_data="prefs:home")
+    if action=="reply":
+        await state.set_state(PreferenceStates.reply)
+        mode=daruv_ai.auto_mode(db.conn,uid)
+        value=html.escape(mode["text"]) if mode["delayed"] else "Выключен"
+        text=f"<b>Автоответ через 5 минут</b>\n{value}\n\nПришли новый текст, до 500 символов."
+        rows=[[styled_btn("Выключить",callback_data="prefs:off"),back]]
+    elif action=="off":
+        daruv_ai.save_auto_settings(db.conn,uid,{"section":"home","text":"","delayed":False,"delay_minutes":5})
+        text="Автоответчик выключен.";rows=[[back]]
+    elif action=="styles":
+        text="<b>Стиль сообщения</b>\nВыбери стиль и пришли фразу."
+        buttons=[styled_btn(("✓ " if k==cfg["style"] else "")+v[1]+" "+v[0],callback_data="prefs:style_"+k) for k,v in prefs.STYLES.items()]
+        rows=[buttons[i:i+2] for i in range(0,len(buttons),2)]+[[back]]
+    elif action.startswith("style_") and action[6:] in prefs.STYLES:
+        key=action[6:];prefs.save(db.conn,uid,"style",key)
+        await state.set_state(PreferenceStates.style_text)
+        text=prefs.STYLES[key][0]+" · пришли фразу для оформления.";rows=[[back]]
+    elif action=="orbit":
+        text="✦ Ты нашёл созвездие Daruv. Напиши боту <code>.orbit</code>.";rows=[[back]]
+    else:
+        if action=="sound":
+            cfg=prefs.save(db.conn,uid,"sound",not cfg["sound"])
+        text="<b>Настройки Daruv</b>"
+        rows=[[styled_btn("Автоответчик",callback_data="prefs:reply"),styled_btn("Стиль сообщения",callback_data="prefs:styles")],
+              [styled_btn("Звуки интерфейса · "+("вкл" if cfg["sound"] else "выкл"),callback_data="prefs:sound")],
+              [styled_btn("Чаты",callback_data="history:0"),styled_btn("✦",callback_data="prefs:orbit")],
+              [styled_btn("В профиль",callback_data="profile")]]
+    await render_screen(callback.bot,uid,text,InlineKeyboardMarkup(inline_keyboard=rows),callback=callback)
+    await callback.answer()
+
+
+@router.message(PreferenceStates.reply, F.chat.type=="private", F.text)
+async def native_reply_text(message: Message,state: FSMContext) -> None:
+    text=message.text.strip()
+    if not text or len(text)>500:
+        await message.answer("Пришли от 1 до 500 символов.");return
+    daruv_ai.save_auto_settings(db.conn,message.from_user.id,{"section":"home","text":text,"delayed":True,"delay_minutes":5})
+    await state.clear()
+    await message.answer("Автоответ сохранён. Он сработает через 5 минут без ответа.",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[styled_btn("Настройки",callback_data="prefs:home")]]))
+
+
+@router.message(PreferenceStates.style_text, F.chat.type=="private", F.text)
+async def native_style_text(message: Message,state: FSMContext) -> None:
+    style=prefs.settings(db.conn,message.from_user.id)["style"]
+    await message.answer(html.escape(prefs.stylize(message.text[:2000],style)),reply_markup=InlineKeyboardMarkup(inline_keyboard=[[styled_btn("Выбрать стиль",callback_data="prefs:styles"),styled_btn("Готово",callback_data="prefs:home")]]))
+
+
+@router.callback_query(F.data.startswith("history:"))
+async def native_history(callback: CallbackQuery,state: FSMContext) -> None:
+    await state.clear()
+    uid=callback.from_user.id
+    if not db.has_plus(uid):
+        await callback.message.answer("История чатов входит в Daruv Plus.",reply_markup=_buy_keyboard())
+        await callback.answer();return
+    import daruv_miniapp_server as api
+    args=callback.data.split(":")[1:]
+    if not all(re.fullmatch(r"-?\d{1,20}",v) for v in args):
+        await callback.answer();return
+    page=max(0,int(args[-1]))
+    rows=[]
+    if len(args)==1:
+        chats=(await asyncio.to_thread(api.api_chats,uid))["chats"]
+        title="<b>Чаты</b>" if chats else "Пока нет сохранённых чатов."
+        for c in chats[page*8:page*8+8]:
+            rows.append([styled_btn(c["name"] or c["username"] or str(c["id"]),callback_data=f"history:{c['id']}:0")])
+        total=len(chats);size=8;prefix="history:"
+    else:
+        cid=int(args[0])
+        peer=db.conn.execute("SELECT name,username FROM chat_peers WHERE owner_id=? AND chat_id=?",(uid,cid)).fetchone()
+        if not peer:
+            await callback.answer("Чат недоступен");return
+        messages=list(reversed((await asyncio.to_thread(api.api_chat,uid,cid))["messages"]))
+        chunk=messages[page*6:page*6+6]
+        lines=["<b>"+html.escape(peer["name"] or "Чат")+"</b>"]
+        for m in reversed(chunk):
+            sender="Ты" if m["o"] else "Собеседник"
+            lines.append(f"{'△ ' if m['d'] else ''}{sender} · "+html.escape((m["t"] or m["k"])[:160]))
+            if m["f"]:
+                rows.append([styled_btn("Вложение "+str(m["id"]),callback_data=f"historyfile:{cid}:{m['id']}")])
+        title="\n".join(lines)
+        rows.append([styled_btn("Профиль собеседника",callback_data=f"peer:{cid}"),styled_btn("Все чаты",callback_data="history:0")])
+        total=len(messages);size=6;prefix=f"history:{cid}:"
+    nav=[]
+    if page:nav.append(styled_btn("Назад",callback_data=prefix+str(page-1)))
+    if (page+1)*size<total:nav.append(styled_btn("Далее",callback_data=prefix+str(page+1)))
+    if nav:rows.append(nav)
+    rows.append([styled_btn("Меню",callback_data="menu")])
+    await render_screen(callback.bot,uid,title,InlineKeyboardMarkup(inline_keyboard=rows),callback=callback)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("historyfile:"))
+async def native_file(callback: CallbackQuery,bot: Bot) -> None:
+    uid=callback.from_user.id
+    match=re.fullmatch(r"historyfile:(-?\d+):(\d+)",callback.data)
+    if not match or not db.has_plus(uid):
+        await callback.answer("Нет доступа");return
+    row=db.conn.execute("SELECT content_type,file_id FROM chat_log WHERE owner_id=? AND chat_id=? AND message_id=? AND deleted=1",(uid,*map(int,match.groups()))).fetchone()
+    if not row or not row["file_id"]:
+        await callback.answer("Файл недоступен");return
+    await callback.answer()
+    await _send_deleted_notice(bot,uid,{"peer_label":"Собеседник","content_type":row["content_type"],"text":"","file_id":row["file_id"]},None)
+
+
+@router.callback_query(F.data.startswith("peer:"))
+async def native_peer(callback: CallbackQuery,bot: Bot) -> None:
+    uid=callback.from_user.id;cid=int(callback.data.split(":")[1])
+    peer=db.conn.execute("SELECT name,username FROM chat_peers WHERE owner_id=? AND chat_id=?",(uid,cid)).fetchone()
+    if not peer or not db.has_plus(uid):
+        await callback.answer("Чат недоступен");return
+    await callback.answer()
+    text=html.escape(peer["name"] or "Собеседник");photo=None
+    try:
+        info=await bot.get_chat(cid)
+        username=info.username or peer["username"]
+        photo=info.photo.small_file_id if info.photo else None
+        bio=info.bio or "Описание недоступно"
+    except Exception:
+        username=peer["username"];bio="Описание недоступно"
+    caption=text+("\n@"+html.escape(username) if username else "")+"\n"+html.escape(bio)
+    if photo:
+        try:
+            await bot.send_photo(uid,photo,caption=caption);return
+        except TelegramBadRequest:
+            pass
+    await bot.send_message(uid,caption)
 
 
 @router.callback_query(F.data == "adm:backups")
@@ -3993,7 +4151,7 @@ async def build_admin_sub_screen(bot: Bot) -> tuple[str, InlineKeyboardMarkup]:
     text = (
         f"◇ <b>Обязательная подписка (Канал + Чат)</b>\n"
         f"───────────────\n"
-        f"Доступ к боту и зачёт рефералов работают после подписки на <b>оба</b> ресурса.\n\n"
+        f"Доступ к боту настраивается здесь. Реферал засчитывается после подключения Daruv к аккаунту друга.\n\n"
         f"○ <b>Официальный канал:</b>\n"
         f"  Цель: <code>{html.escape(ch_norm_id)}</code>\n"
         f"  Ссылка: {html.escape(ch_norm_url or '—')}\n"
@@ -4548,18 +4706,10 @@ FREE_EFFECT_ALIASES: dict[str, str] = {
 }
 
 PACK_ALIASES: dict[str, str] = {
-    ".later": "later", ".позже": "later",
-    ".remind": "remind", ".напомни": "remind",
-    ".tpl": "tpl", ".шаблон": "tpl",
-    ".bday": "bday", ".др": "bday",
     ".tr": "tr", ".перевод": "tr",
     ".tts": "tts", ".голос": "tts",
     ".stt": "stt", ".расшифровка": "stt",
-    ".calc": "calc", ".счёт": "calc", ".счет": "calc",
-    ".qr": "qr", ".кьюар": "qr",
     ".export": "export", ".экспорт": "export",
-    ".stats": "stats", ".стат": "stats",
-    ".quote": "quote", ".цитата": "quote",
     ".photo": "photo", ".фото": "photo",
     ".geo": "geo", ".гео": "geo",
 }
@@ -4570,7 +4720,7 @@ PACK_COOLDOWN: dict[tuple, float] = {}
 KNOWN_OWNER_CMDS: tuple[str, ...] = tuple(sorted(
     set(PACK_ALIASES) | set(FREE_EFFECT_ALIASES) | {
         ".mute", ".мут", ".unmute", ".размут", ".stop", ".стоп",
-        ".editlog", ".редакт", ".secret", ".секрет", ".afk", ".афк",
+
         ".react", ".реакция", ".save", ".сейв", ".antimute", ".антимут", ".clear", ".очистить",
     }, key=len, reverse=True,
 ))
@@ -4579,20 +4729,8 @@ KNOWN_OWNER_CMDS: tuple[str, ...] = tuple(sorted(
 # ============================================================================
 
 FREE_ALIASES: dict[str, str] = {
-    ".compliment": "compliment", ".комплимент": "compliment",
     ".time": "time", ".время": "time",
-    ".rand": "rand", ".число": "rand",
-    ".pick": "pick", ".выбор": "pick",
-    ".roll": "roll", ".кубы": "roll",
     ".pass": "pass", ".пароль": "pass",
-    ".rate": "rate", ".оценка": "rate",
-    ".match": "match", ".пара": "match",
-    ".tod": "tod", ".правда": "tod",
-    ".wish": "wish", ".предсказание": "wish",
-    ".kao": "kao", ".рожа": "kao",
-    ".clap": "clap", ".клап": "clap",
-    ".mock": "mock", ".сарказм": "mock",
-    ".spoiler": "spoiler", ".спойлер": "spoiler",
 }
 
 _COMPLIMENTS = [
@@ -5071,6 +5209,7 @@ def _pack_init_tables() -> None:
 
 _pack_init_tables()
 daruv_ai.init_schema(db.conn)
+prefs.ensure(db.conn)
 
 
 # ---------- общие помощники ----------
@@ -5080,7 +5219,10 @@ def _pk_local_now(tz: int = PACK_TZ_DEFAULT) -> datetime:
 
 
 def _pk_note(bot: Bot, bc_id: str, chat_id: int, text: str, delay: float = 4.0) -> None:
-    asyncio.create_task(send_temp_business_notice(bot, bc_id, chat_id, text, delay=delay))
+    if bc_id:
+        asyncio.create_task(send_temp_business_notice(bot, bc_id, chat_id, text, delay=delay))
+    else:
+        asyncio.create_task(bot.send_message(chat_id, text))
 
 
 async def _pk_dm(bot: Bot, owner_id: int, text: str) -> None:
@@ -5127,7 +5269,14 @@ def _pk_have(*modules: str) -> Optional[str]:
 
 def _pk_ffmpeg() -> Optional[str]:
     import shutil
-    return shutil.which("ffmpeg")
+    system = shutil.which("ffmpeg")
+    if system:
+        return system
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except (ImportError, RuntimeError, OSError):
+        return None
 
 
 def _pk_target_text(message: Message, arg: str) -> str:
@@ -5324,20 +5473,13 @@ def render_quote_png(text: str, author: str) -> Optional[bytes]:
 
 # ---------- хуки на входящие / исходящие сообщения ----------
 
-def pack_count_own(owner_id: int, chat_id: int) -> None:
-    _pk_count(owner_id, chat_id, mine=1)
-
-
-def _pk_count(owner_id: int, chat_id: int, mine: int) -> None:
-    now = _pk_local_now()
-    db.conn.execute(
-        """
-        INSERT INTO pk_stats (owner_id, chat_id, day, hour, mine, cnt) VALUES (?, ?, ?, ?, ?, 1)
-        ON CONFLICT(owner_id, chat_id, day, hour, mine) DO UPDATE SET cnt = cnt + 1
-        """,
-        (owner_id, chat_id, now.strftime("%Y-%m-%d"), now.hour, mine),
-    )
-    db.conn.commit()
+async def deliver_auto_reply(bot, owner_id, chat_id, bc_id, due_ts, text):
+    try:
+        await _pk_say(bot, bc_id, chat_id, html.escape(text))
+    except TelegramRetryAfter as exc:
+        daruv_ai.auto_retry(db.conn, owner_id, chat_id, due_ts, int(time.time()) + max(1, int(exc.retry_after)))
+    except Exception as exc:
+        logger.warning("Auto reply delivery failed (%s)", type(exc).__name__)
 
 
 async def pack_on_peer_message(
@@ -5347,57 +5489,16 @@ async def pack_on_peer_message(
     if not sender or getattr(message, "sender_business_bot", None) or getattr(sender, "is_bot", False):
         return
     plus = db.has_plus(owner_id)
-    if plus:
-        _pk_count(owner_id, chat_id, mine=0)
-    afk_row = db.get_afk(owner_id) if plus else None
-    if afk_row:
-        if _pk_cooldown(("afk", owner_id, chat_id), 60.0):
-            with suppress(Exception):
-                await _pk_say(bot, bc_id, chat_id, html.escape(afk_row["reason"] or daruv_ai.DEFAULT_AUTO_TEXT))
-        return
     mode = daruv_ai.auto_mode(db.conn, owner_id)
     if chat_id > 0 and sender.id == chat_id:
         if plus and daruv_ai.auto_is_inactive(db.conn, owner_id, mode):
-            if daruv_ai.auto_queue(db.conn, owner_id, chat_id, bc_id, immediate=True):
-                with suppress(Exception):
-                    await _pk_say(bot, bc_id, chat_id, html.escape(mode["text"]))
+            now = int(time.time())
+            if daruv_ai.auto_queue(db.conn, owner_id, chat_id, bc_id, now, immediate=True):
+                await deliver_auto_reply(bot, owner_id, chat_id, bc_id, now, mode["text"])
             return
         if mode["delayed"]:
             daruv_ai.auto_queue(db.conn, owner_id, chat_id, bc_id)
             return
-    if not plus:
-        return
-    # Keyword, first greeting, night schedule: at most one answer.
-    low = (content or "").lower() if ctype == "text" else ""
-    if low:
-        for row in db.conn.execute("SELECT keyword, reply FROM pk_autoreply WHERE owner_id=? ORDER BY length(keyword) DESC, keyword", (owner_id,)).fetchall():
-            if row["keyword"] in low:
-                if _pk_cooldown(("auto", owner_id, chat_id), 30.0):
-                    with suppress(Exception):
-                        await _pk_say(bot, bc_id, chat_id, html.escape(row["reply"]), reply_to=message.message_id)
-                return
-    greet = db.conn.execute("SELECT text FROM pk_greet WHERE owner_id=?", (owner_id,)).fetchone()
-    if greet:
-        done = db.conn.execute("SELECT 1 FROM pk_greeted WHERE owner_id=? AND chat_id=?", (owner_id,chat_id)).fetchone()
-        if not done:
-            db.conn.execute("INSERT OR IGNORE INTO pk_greeted (owner_id, chat_id) VALUES (?,?)", (owner_id,chat_id))
-            db.conn.commit()
-            with suppress(Exception):
-                await _pk_say(bot,bc_id,chat_id,html.escape(greet["text"].replace("{name}", sender.first_name or "")))
-            return
-    night = db.conn.execute("SELECT * FROM pk_night WHERE owner_id=?", (owner_id,)).fetchone()
-    if night:
-        h = _pk_local_now(night["tz"]).hour
-        s, e = night["start_h"], night["end_h"]
-        inside = (s <= h < e) if s <= e else (h >= s or h < e)
-        if inside:
-            if _pk_cooldown(("night",owner_id,chat_id),6*3600):
-                with suppress(Exception):
-                    await _pk_say(bot,bc_id,chat_id,html.escape(night["text"]))
-            return
-
-
-
 # ---------- планировщик (.later / .remind / .bday) ----------
 
 async def pack_scheduler_loop(bot: Bot) -> None:
@@ -5419,14 +5520,10 @@ async def pack_scheduler_loop(bot: Bot) -> None:
             for uid, chat_id, bc_id, due_ts in daruv_ai.auto_due(db.conn, now):
                 mode = daruv_ai.auto_mode(db.conn, uid)
                 owner = db.get_user(uid)
-                valid = (mode["delayed"] and owner and
-                         owner["business_connection_id"] == bc_id and not db.get_mute(uid,chat_id)
-                         and not (db.has_plus(uid) and db.get_afk(uid)))
-                if not daruv_ai.auto_claim(db.conn, uid, chat_id, due_ts):
-                    continue
-                if valid:
-                    with suppress(Exception):
-                        await _pk_say(bot,bc_id,chat_id,html.escape(mode["text"]))
+                enabled = mode["delayed"] or (db.has_plus(uid) and daruv_ai.auto_is_inactive(db.conn, uid, mode))
+                valid = enabled and owner and owner["business_connection_id"] == bc_id and not db.get_mute(uid, chat_id)
+                if daruv_ai.auto_claim(db.conn, uid, chat_id, due_ts) and valid:
+                    await deliver_auto_reply(bot, uid, chat_id, bc_id, due_ts, mode["text"])
             rows = db.conn.execute(
                 "SELECT * FROM pk_scheduled WHERE run_at <= ? ORDER BY run_at LIMIT 50", (now,)
             ).fetchall()
@@ -5628,7 +5725,9 @@ async def handle_pack_command(
         db.conn.commit()
         share_url = MINIAPP_URL.rstrip("/") + f"/{kind}/{token}"
 
-        label = "Отправить мне селфи" if kind == "photo" else "Поделиться со мной геопозицией"
+        labels = ("Поделиться селфи", "Отправить одно селфи", "Открыть камеру для селфи") if kind=="photo" else (
+            "Поделиться геопозицией", "Отправить свою точку", "Поделиться местом на карте")
+        label = random.choice(labels)
         text = f'Daruv · <a href="{html.escape(share_url, quote=True)}">{label}</a>'
         try:
             await bot.send_message(
@@ -5643,174 +5742,6 @@ async def handle_pack_command(
             note(f"✕ Не удалось отправить ссылку {command_label}. Проверь подключение Telegram Business.", 5.0)
         return
 
-    # ===== .later / .remind =====
-    if name in ("later", "remind"):
-        parts = arg.split(maxsplit=1)
-        secs, label = parse_duration(parts[0]) if parts else (0, "")
-        if len(parts) < 2 or secs <= 0:
-            note(f"○ Формат: <code>.{name} 10m Текст</code> (s, m, h, d)")
-            return
-        secs = min(secs, 30 * 86400)
-        pending = db.conn.execute(
-            "SELECT COUNT(*) AS c FROM pk_scheduled WHERE owner_id=?", (owner_id,)
-        ).fetchone()["c"]
-        if pending >= 25:
-            note("✕ Слишком много отложенных (макс. 25).")
-            return
-        db.conn.execute(
-            "INSERT INTO pk_scheduled (owner_id, chat_id, text, run_at, kind) VALUES (?,?,?,?,?)",
-            (owner_id, chat_id, parts[1][:3500], now + secs, name),
-        )
-        db.conn.commit()
-        note(
-            f"✓ <b>{'Отправлю в чат' if name == 'later' else 'Напомню в ЛС бота'}</b> через {label}",
-            3.0,
-        )
-        return
-
-    # ===== .auto =====
-    if name == "auto":
-        low = arg.lower()
-        if low in ("off", "выкл"):
-            db.conn.execute("DELETE FROM pk_autoreply WHERE owner_id=?", (owner_id,))
-            db.conn.commit()
-            note("○ <b>Все автоответы удалены.</b>", 3.0)
-            return
-        if low in ("list", "список") or not arg:
-            rows = db.conn.execute("SELECT keyword, reply FROM pk_autoreply WHERE owner_id=?", (owner_id,)).fetchall()
-            if not rows:
-                note("○ Формат: <code>.auto цена | 500₽, пиши в ЛС</code>", 5.0)
-                return
-            lines = "\n".join(f"• <code>{html.escape(r['keyword'])}</code> → {html.escape(r['reply'][:60])}" for r in rows)
-            await _pk_dm(bot, owner_id, f"◈ <b>Твои автоответы</b>\n───────────────\n{lines}\n\n<i>Удалить: .auto del слово</i>")
-            note("✓ Список отправлен в ЛС бота.", 2.5)
-            return
-        if low.startswith(("del ", "удалить ")):
-            kw = arg.split(maxsplit=1)[1].strip().lower()
-            db.conn.execute("DELETE FROM pk_autoreply WHERE owner_id=? AND keyword=?", (owner_id, kw))
-            db.conn.commit()
-            note("○ <b>Автоответ удалён.</b>", 3.0)
-            return
-        if "|" not in arg:
-            note("○ Формат: <code>.auto слово | ответ</code>", 4.0)
-            return
-        kw, reply = (x.strip() for x in arg.split("|", 1))
-        if not kw or not reply:
-            note("○ Формат: <code>.auto слово | ответ</code>", 4.0)
-            return
-        cnt = db.conn.execute("SELECT COUNT(*) AS c FROM pk_autoreply WHERE owner_id=?", (owner_id,)).fetchone()["c"]
-        if cnt >= 30:
-            note("✕ Максимум 30 автоответов.")
-            return
-        db.conn.execute(
-            "INSERT OR REPLACE INTO pk_autoreply (owner_id, keyword, reply) VALUES (?,?,?)",
-            (owner_id, kw.lower()[:60], reply[:1000]),
-        )
-        db.conn.commit()
-        note(f"✓ <b>Автоответ добавлен:</b> <code>{html.escape(kw[:60])}</code>", 3.0)
-        return
-
-    # ===== .greet =====
-    if name == "greet":
-        if arg.lower() in ("off", "выкл"):
-            db.conn.execute("DELETE FROM pk_greet WHERE owner_id=?", (owner_id,))
-            db.conn.commit()
-            note("○ <b>Автоприветствие выключено.</b>", 3.0)
-            return
-        if not arg:
-            note("○ Формат: <code>.greet Привет, {name}! Скоро отвечу</code>", 5.0)
-            return
-        db.conn.execute("INSERT OR REPLACE INTO pk_greet (owner_id, text) VALUES (?,?)", (owner_id, arg[:1000]))
-        db.conn.execute("INSERT OR IGNORE INTO pk_greeted (owner_id, chat_id) VALUES (?,?)", (owner_id, chat_id))
-        db.conn.commit()
-        note("✓ <b>Автоприветствие включено</b> — для тех, кто напишет впервые.", 4.0)
-        return
-
-    # ===== .night =====
-    if name == "night":
-        if arg.lower() in ("off", "выкл"):
-            db.conn.execute("DELETE FROM pk_night WHERE owner_id=?", (owner_id,))
-            db.conn.commit()
-            note("○ <b>Ночной режим выключен.</b>", 3.0)
-            return
-        m = re.match(r"^(\d{1,2})\s*-\s*(\d{1,2})(?:\s+([+-]\d{1,2}))?\s*(.*)$", arg, re.S)
-        if not m or int(m.group(1)) > 23 or int(m.group(2)) > 23:
-            note("○ Формат: <code>.night 23-8 +3 Сплю, отвечу утром</code>", 5.0)
-            return
-        tz = max(-12, min(14, int(m.group(3)))) if m.group(3) else PACK_TZ_DEFAULT
-        text = m.group(4).strip() or "Сейчас ночь, отвечу утром 🌙"
-        db.conn.execute(
-            "INSERT OR REPLACE INTO pk_night (owner_id, start_h, end_h, tz, text) VALUES (?,?,?,?,?)",
-            (owner_id, int(m.group(1)), int(m.group(2)), tz, text[:500]),
-        )
-        db.conn.commit()
-        note(f"✓ <b>Ночной режим:</b> {m.group(1)}:00–{m.group(2)}:00 (UTC{tz:+d})", 4.0)
-        return
-
-    # ===== .tpl =====
-    if name == "tpl":
-        parts = arg.split(maxsplit=2)
-        sub = parts[0].lower() if parts else ""
-        if sub in ("save", "add", "сохр") and len(parts) == 3:
-            cnt = db.conn.execute("SELECT COUNT(*) AS c FROM pk_tpl WHERE owner_id=?", (owner_id,)).fetchone()["c"]
-            if cnt >= 30:
-                note("✕ Максимум 30 шаблонов.")
-                return
-            db.conn.execute(
-                "INSERT OR REPLACE INTO pk_tpl (owner_id, name, text) VALUES (?,?,?)",
-                (owner_id, parts[1].lower()[:30], parts[2][:3500]),
-            )
-            db.conn.commit()
-            note(f"✓ <b>Шаблон сохранён:</b> <code>{html.escape(parts[1][:30])}</code>", 3.0)
-            return
-        if sub in ("del", "удалить") and len(parts) >= 2:
-            db.conn.execute("DELETE FROM pk_tpl WHERE owner_id=? AND name=?", (owner_id, parts[1].lower()))
-            db.conn.commit()
-            note("○ <b>Шаблон удалён.</b>", 3.0)
-            return
-        if sub in ("list", "список") or not parts:
-            rows = db.conn.execute("SELECT name, text FROM pk_tpl WHERE owner_id=?", (owner_id,)).fetchall()
-            if not rows:
-                note("○ Формат: <code>.tpl save цена Привет! Стоимость 500₽</code>", 5.0)
-                return
-            lines = "\n".join(f"• <code>.tpl {html.escape(r['name'])}</code> — {html.escape(r['text'][:50])}" for r in rows)
-            await _pk_dm(bot, owner_id, f"◈ <b>Твои шаблоны</b>\n───────────────\n{lines}")
-            note("✓ Список отправлен в ЛС бота.", 2.5)
-            return
-        row = db.conn.execute("SELECT text FROM pk_tpl WHERE owner_id=? AND name=?", (owner_id, sub)).fetchone()
-        if not row:
-            note(f"✕ Шаблон <code>{html.escape(sub[:30])}</code> не найден.")
-            return
-        await _pk_say(bot, bc_id, chat_id, html.escape(row["text"]))
-        return
-
-    # ===== .bday =====
-    if name == "bday":
-        if arg.lower() in ("off", "выкл"):
-            db.conn.execute("DELETE FROM pk_bday WHERE owner_id=? AND chat_id=?", (owner_id, chat_id))
-            db.conn.commit()
-            note("○ <b>Поздравление отключено.</b>", 3.0)
-            return
-        parts = arg.split(maxsplit=1)
-        m = re.match(r"^(\d{1,2})[.\-/](\d{1,2})$", parts[0]) if parts else None
-        if not m:
-            note("○ Формат: <code>.bday 25.12 [текст, можно {name}]</code>", 5.0)
-            return
-        day, month = int(m.group(1)), int(m.group(2))
-        try:
-            datetime(2000, month, day)
-        except ValueError:
-            note("✕ Неверная дата.")
-            return
-        first = getattr(message.chat, "first_name", None) or peer_label
-        db.conn.execute(
-            "INSERT OR REPLACE INTO pk_bday (owner_id, chat_id, label, day, month, text, last_year) VALUES (?,?,?,?,?,?,0)",
-            (owner_id, chat_id, first, day, month, (parts[1] if len(parts) > 1 else "")[:800]),
-        )
-        db.conn.commit()
-        note(f"✓ <b>Поздравлю {day:02d}.{month:02d}</b> в 09:00 (UTC+3).", 4.0)
-        return
-
     # ===== .tr =====
     if name == "tr":
         missing = _pk_have("deep_translator")
@@ -5818,11 +5749,14 @@ async def handle_pack_command(
             note("✕ Не установлена библиотека <code>deep-translator</code>.", 5.0)
             return
         parts = arg.split(maxsplit=1)
+        if parts:
+            aliases = {"англ": "en", "английский": "en", "рус": "ru", "русский": "ru"}
+            parts[0] = aliases.get(parts[0].lower(), parts[0])
         lang = ""
         rest = arg
         if parts and parts[0].lower() in _TR_LANGS:
             lang, rest = parts[0].lower(), (parts[1] if len(parts) > 1 else "")
-        text = _pk_target_text(message, rest)
+        text = rest.strip() or _pk_target_text(message, "")
         if not text:
             note("○ Ответь на сообщение: <code>.tr en</code> или <code>.tr en текст</code>", 5.0)
             return
@@ -5831,7 +5765,14 @@ async def handle_pack_command(
             lang = "en" if cyr > len(text) / 3 else "ru"
         from deep_translator import GoogleTranslator
         target = "zh-CN" if lang == "zh" else lang
-        result = await asyncio.to_thread(lambda: GoogleTranslator(source="auto", target=target).translate(text[:2000]))
+        try:
+            result = await asyncio.wait_for(asyncio.to_thread(
+                lambda: GoogleTranslator(source="auto", target=target).translate(text[:2000])), 15)
+            if not result:
+                raise ValueError("empty translation")
+        except Exception:
+            note("Переводчик временно недоступен. Попробуй позже.", 5.0)
+            return
         await _pk_say(
             bot, bc_id, chat_id, f"◇ <i>{lang.upper()}</i>\n{html.escape(result or '')}",
             reply_to=message.reply_to_message.message_id if message.reply_to_message else None,
@@ -5844,11 +5785,14 @@ async def handle_pack_command(
             note("✕ Не установлена библиотека <code>gTTS</code>.", 5.0)
             return
         parts = arg.split(maxsplit=1)
+        if parts:
+            aliases = {"англ": "en", "английский": "en", "рус": "ru", "русский": "ru"}
+            parts[0] = aliases.get(parts[0].lower(), parts[0])
         lang = ""
         rest = arg
         if parts and parts[0].lower() in ("ru", "en", "de", "fr", "es", "it", "uk", "pl", "tr", "pt"):
             lang, rest = parts[0].lower(), (parts[1] if len(parts) > 1 else "")
-        text = _pk_target_text(message, rest)[:500]
+        text = (rest.strip() or _pk_target_text(message, ""))[:500]
         if not text:
             note("○ Формат: <code>.tts Привет!</code> или ответом на сообщение", 4.0)
             return
@@ -5862,12 +5806,16 @@ async def handle_pack_command(
             gTTS(text=text, lang=lang).write_to_fp(buf)
             return buf.getvalue()
 
-        mp3 = await asyncio.to_thread(_make_mp3)
+        try:
+            mp3 = await asyncio.wait_for(asyncio.to_thread(_make_mp3), 25)
+        except Exception:
+            note("Озвучка временно недоступна. Попробуй позже.", 5.0)
+            return
         ogg = None
         if _pk_ffmpeg():
             def _to_ogg() -> Optional[bytes]:
                 p = subprocess.run(
-                    ["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-c:a", "libopus", "-b:a", "48k", "-f", "ogg", "pipe:1"],
+                    [_pk_ffmpeg(), "-loglevel", "error", "-i", "pipe:0", "-c:a", "libopus", "-b:a", "48k", "-f", "ogg", "pipe:1"],
                     input=mp3, capture_output=True, timeout=60,
                 )
                 return p.stdout if p.returncode == 0 and p.stdout else None
@@ -5877,7 +5825,7 @@ async def handle_pack_command(
         if ogg:
             await bot.send_voice(chat_id=chat_id, voice=BufferedInputFile(ogg, "voice.ogg"), business_connection_id=bc_id)
         else:
-            await bot.send_audio(chat_id=chat_id, audio=BufferedInputFile(mp3, "voice.mp3"), business_connection_id=bc_id)
+            await bot.send_voice(chat_id=chat_id, voice=BufferedInputFile(mp3, "voice.mp3"), business_connection_id=bc_id)
         return
 
     # ===== .stt =====
@@ -5890,74 +5838,48 @@ async def handle_pack_command(
         if _pk_have("speech_recognition") or not _pk_ffmpeg():
             note("✕ Для <code>.stt</code> нужны <code>SpeechRecognition</code> и <code>ffmpeg</code> на сервере.", 6.0)
             return
-        if (getattr(media, "duration", 0) or 0) > 75:
-            note("✕ Слишком длинное (макс. ~1 минута).")
+        if (media.duration or 0) > 75 or (media.file_size or 0) > 20 * 1024 * 1024:
+            note("Для распознавания выбери запись до 75 секунд и до 20 МБ.")
             return
         from io import BytesIO
         buf = BytesIO()
-        await bot.download(media.file_id, destination=buf)
+        try:
+            await bot.download(media.file_id, destination=buf, timeout=30)
+        except Exception:
+            note("Telegram не передал запись. Попробуй отправить её ещё раз.", 5.0)
+            return
 
+        selected = arg.strip().lower()
+        languages = {"ru": ("ru-RU",), "рус": ("ru-RU",), "en": ("en-US",), "англ": ("en-US",), "": ("ru-RU", "en-US")}
+        if selected not in languages:
+            note("Ответь на голосовое: .stt ru или .stt en", 5.0)
+            return
         def _recognize() -> str:
             import speech_recognition as sr
             p = subprocess.run(
-                ["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-f", "wav", "-ar", "16000", "-ac", "1", "pipe:1"],
+                [_pk_ffmpeg(), "-loglevel", "error", "-i", "pipe:0", "-t", "75", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1", "pipe:1"],
                 input=buf.getvalue(), capture_output=True, timeout=60,
             )
             if p.returncode != 0:
                 raise RuntimeError("ffmpeg не смог прочитать файл")
             rec = sr.Recognizer()
-            with sr.AudioFile(BytesIO(p.stdout)) as src:
-                audio = rec.record(src)
-            for lng in ("ru-RU", "en-US"):
+            audio = sr.AudioData(p.stdout, 16000, 2)
+            rec.operation_timeout = 12
+            for lng in languages[selected]:
                 with suppress(sr.UnknownValueError):
                     return rec.recognize_google(audio, language=lng)
             return ""
 
-        text = await asyncio.to_thread(_recognize)
+        try:
+            text = await asyncio.to_thread(_recognize)
+        except Exception:
+            note("Сервис распознавания недоступен. Попробуй ещё раз.", 5.0)
+            return
         await _pk_say(
             bot, bc_id, chat_id,
             f"◇ <i>{html.escape(text)}</i>" if text else "○ Не удалось разобрать речь.",
             reply_to=rep.message_id,
         )
-        return
-
-    # ===== .calc =====
-    if name == "calc":
-        if not arg:
-            note("○ Формат: <code>.calc 2+2*2</code> · sqrt, sin, pi, ^", 4.0)
-            return
-        try:
-            res = safe_calc(arg)
-        except ZeroDivisionError:
-            note("✕ Деление на ноль.")
-            return
-        except (ValueError, SyntaxError, OverflowError, TypeError):
-            note("✕ Не удалось посчитать выражение.")
-            return
-        await _pk_say(bot, bc_id, chat_id, f"<code>{html.escape(arg)}</code> = <b>{html.escape(res)}</b>")
-        return
-
-    # ===== .qr =====
-    if name == "qr":
-        if _pk_have("qrcode", "PIL"):
-            note("✕ Не установлена библиотека <code>qrcode</code>.", 5.0)
-            return
-        text = _pk_target_text(message, arg)[:500]
-        if not text:
-            note("○ Формат: <code>.qr https://daruv.app</code>", 4.0)
-            return
-        import qrcode
-        from io import BytesIO
-        from aiogram.types import BufferedInputFile
-
-        def _qr() -> bytes:
-            img = qrcode.make(text)
-            buf = BytesIO()
-            img.save(buf, format="PNG")
-            return buf.getvalue()
-
-        png = await asyncio.to_thread(_qr)
-        await bot.send_photo(chat_id=chat_id, photo=BufferedInputFile(png, "qr.png"), business_connection_id=bc_id)
         return
 
     # ===== .export =====
@@ -5985,73 +5907,6 @@ async def handle_pack_command(
         )
         note("✓ Файл отправлен в ЛС бота.", 2.5)
         return
-
-    # ===== .stats =====
-    if name == "stats":
-        rows = db.conn.execute(
-            "SELECT day, hour, mine, cnt FROM pk_stats WHERE owner_id=? AND chat_id=?", (owner_id, chat_id)
-        ).fetchall()
-        if not rows:
-            note("○ Статистика начнёт копиться с новых сообщений.", 4.0)
-            return
-        mine = sum(r["cnt"] for r in rows if r["mine"])
-        peer = sum(r["cnt"] for r in rows if not r["mine"])
-        hours = [0] * 24
-        days: dict[str, int] = {}
-        for r in rows:
-            hours[r["hour"]] += r["cnt"]
-            days[r["day"]] = days.get(r["day"], 0) + r["cnt"]
-        peak = max(range(24), key=lambda h: hours[h])
-        top = max(hours) or 1
-        bars = "".join("▁▂▃▄▅▆▇█"[min(7, int(hours[h] / top * 7))] if hours[h] else "·" for h in range(24))
-        last_days = "\n".join(f"• {d[8:]}.{d[5:7]} — {days[d]}" for d in sorted(days)[-5:])
-        total = mine + peer
-        await _pk_dm(
-            bot, owner_id,
-            f"◈ <b>Статистика · {html.escape(peer_label)}</b>\n───────────────\n"
-            f"○ Всего: <b>{total}</b> (ты: {mine} · он(а): {peer})\n"
-            f"○ Доля твоих: <b>{round(mine / total * 100)}%</b>\n"
-            f"○ Пик активности: <b>{peak:02d}:00</b>\n\n"
-            f"<code>{bars}</code>\n<code>0         12        23</code>\n\n"
-            f"<b>Последние дни</b>\n{last_days}",
-        )
-        note("✓ Статистика отправлена в ЛС бота.", 2.5)
-        return
-
-    # ===== .font =====
-    if name == "font":
-        parts = arg.split(maxsplit=1)
-        style = parts[0].lower() if parts else ""
-        if style not in FONT_NAMES:
-            sample = "\n".join(f"<code>{s}</code> — {html.escape(stylize_text(s, 'Daruv 2026'))}" for s in FONT_NAMES)
-            note(f"◇ <b>Шрифты</b>\n{sample}\n\n<code>.font gothic Привет</code>\n<i>Работает с латиницей и цифрами.</i>", 10.0)
-            return
-        text = _pk_target_text(message, parts[1] if len(parts) > 1 else "")
-        if not text:
-            note("○ Формат: <code>.font gothic Daruv</code>", 4.0)
-            return
-        await _pk_say(bot, bc_id, chat_id, html.escape(stylize_text(style, text[:1000])))
-        return
-
-    # ===== .quote =====
-    if name == "quote":
-        rep = message.reply_to_message
-        text = ((rep.text or rep.caption or "") if rep else arg).strip()
-        if not text:
-            note("○ Ответь командой <code>.quote</code> на сообщение с текстом.", 4.0)
-            return
-        author = ""
-        if rep and rep.from_user:
-            author = rep.from_user.full_name or rep.from_user.username or ""
-        author = author or peer_label
-        png = await asyncio.to_thread(render_quote_png, text, author)
-        if png:
-            from aiogram.types import BufferedInputFile
-            await bot.send_photo(chat_id=chat_id, photo=BufferedInputFile(png, "quote.png"), business_connection_id=bc_id)
-        else:  # нет Pillow/шрифта — красивый текстовый вариант
-            await _pk_say(bot, bc_id, chat_id, f"❝ <i>{html.escape(text[:800])}</i> ❞\n— <b>{html.escape(author)}</b>")
-        return
-
 
 def media_save_allowed(message: Message, owner_id: int) -> bool:
     """Согласие относится только к вложению с этой подписью."""
@@ -6344,6 +6199,24 @@ async def handle_download(
                 await safe_delete_message(bot, chat_id, status.message_id)
 
 
+@router.message(StateFilter(None), F.chat.type == "private",
+                F.text.regexp(r"(?i)^\.(tts|голос|stt|расшифровка|tr|перевод|photo|фото|geo|гео)(\s|$)"))
+async def private_plus_command(message: Message, bot: Bot) -> None:
+    uid = message.from_user.id
+    if is_maintenance_blocked(uid):
+        return
+    sub_ok, missing = await check_user_subscriptions(bot, uid)
+    if not sub_ok:
+        text, keyboard, photo = build_sub_gate_screen(missing)
+        await render_screen(bot, uid, text, keyboard, photo_id=photo)
+        return
+    if not db.has_plus(uid):
+        await message.answer("Эта команда доступна с Daruv Plus.", reply_markup=_buy_keyboard())
+        return
+    command, *args = message.text.split(maxsplit=1)
+    await handle_pack_command(bot, message, uid, None, uid, PACK_ALIASES[command.lower()], args[0] if args else "", "")
+
+
 @router.message(
     StateFilter(None), F.chat.type == "private",
     F.text.regexp(r"(?i)^\.(dl|скачать)(\s|$)"),
@@ -6376,7 +6249,7 @@ def is_plus_command(cmd: str) -> bool:
 
 
 _CORE_PLUS_CMDS = frozenset((
-    ".editlog", ".редакт", ".secret", ".секрет", ".afk", ".афк",
+
     ".react", ".реакция", ".save", ".сейв", ".antimute", ".антимут", ".clear", ".очистить",
 ))
 
@@ -6412,7 +6285,7 @@ async def maybe_activate_trial(bot: Bot, user_id: int) -> None:
     if user_id == ADMIN_ID:
         return
     user = db.get_user(user_id)
-    if not user or user["trial_used"] or user["stars_spent"] or db.has_plus(user_id):
+    if not user or not user["is_connected"] or user["trial_used"] or user["stars_spent"] or db.has_plus(user_id):
         return
     db.try_use_trial(user_id)  # сообщение не шлём: плашка есть на стартовом экране
 
@@ -6889,7 +6762,7 @@ async def on_business_message(message: Message, bot: Bot) -> None:
         )
 
         with suppress(Exception):
-            db.log_chat_message(owner_id, chat_id, message.message_id, 0, ctype, content, file_id)
+            db.log_chat_message(owner_id, chat_id, message.message_id, 0, ctype, content, None)
             db.upsert_peer(
                 owner_id, chat_id,
                 getattr(message.chat, "username", None) or "",
@@ -6923,35 +6796,14 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     if not raw_text.startswith("."):
         with suppress(Exception):
             _lt, _lc, _lf = extract_message_payload(message)
-            db.log_chat_message(owner_id, chat_id, message.message_id, 1, _lt, _lc, _lf)
+            db.log_chat_message(owner_id, chat_id, message.message_id, 1, _lt, _lc, None)
             db.upsert_peer(
                 owner_id, chat_id,
                 getattr(message.chat, "username", None) or "",
                     getattr(message.chat, "full_name", None) or getattr(message.chat, "first_name", None) or "",
             )
         if db.has_plus(owner_id):
-            # Автоматически выключаем AFK, когда владелец сам написал в чат
-            if db.get_afk(owner_id) and not getattr(message, "sender_business_bot", None):
-                db.clear_afk(owner_id)
-                asyncio.create_task(
-                    send_temp_business_notice(
-                        bot, bc_id, chat_id, "✓ <b>С возвращением!</b> Режим AFK выключен.", delay=3.0
-                    )
-                )
-
-            with suppress(Exception):
-                pack_count_own(owner_id, chat_id)
-
-            # Режим тайного чата (.secret) — удаляем своё сообщение по таймеру
-            secret_delay = db.get_secret_delay(owner_id, chat_id)
-            if secret_delay > 0:
-                asyncio.create_task(
-                    schedule_secret_delete(bot, bc_id, message.message_id, secret_delay)
-                )
-
-            # Одна попытка восстановления оригинала; тайное удаление не отменяем.
-            if secret_delay <= 0:
-                _cache_antimute_message(message, owner_id, bc_id, chat_id)
+            _cache_antimute_message(message, owner_id, bc_id, chat_id)
         return
 
     # Разбираем команду через точку
@@ -7118,89 +6970,7 @@ async def on_business_message(message: Message, bot: Bot) -> None:
         )
         return
 
-    # ---------- .editlog / .редакт (PLUS) ----------
-    if cmd in (".editlog", ".редакт"):
-        await clean_cmd_msg()
-        if not db.has_plus(owner_id):
-            asyncio.create_task(
-                send_temp_business_notice(
-                    bot, bc_id, chat_id, "✦ Команда <code>.editlog</code> доступна только с <b>Daruv Plus</b>.", delay=4.0
-                )
-            )
-            return
-        enabled = db.toggle_editlog(owner_id, chat_id)
-        status_txt = (
-            "✦ <b>Редакт-лог включён.</b>\nВсе изменения сообщений собеседника придут тебе в ЛС."
-            if enabled
-            else "○ <b>Редакт-лог выключен.</b>"
-        )
-        asyncio.create_task(
-            send_temp_business_notice(bot, bc_id, chat_id, status_txt, delay=3.5)
-        )
-        return
-
-    # ---------- .secret / .секрет (PLUS) ----------
-    if cmd in (".secret", ".секрет"):
-        await clean_cmd_msg()
-        if not db.has_plus(owner_id):
-            asyncio.create_task(
-                send_temp_business_notice(
-                    bot, bc_id, chat_id, "✦ Команда <code>.secret</code> доступна только с <b>Daruv Plus</b>.", delay=4.0
-                )
-            )
-            return
-        cur_delay = db.get_secret_delay(owner_id, chat_id)
-        low_arg = arg.lower()
-        if low_arg in ("off", "выкл", "0") or (not low_arg and cur_delay > 0):
-            db.set_secret_delay(owner_id, chat_id, 0)
-            asyncio.create_task(
-                send_temp_business_notice(bot, bc_id, chat_id, "○ <b>Тайный чат выключен.</b>", delay=3.0)
-            )
-            return
-        delay_sec = int(low_arg) if low_arg.isdigit() else 10
-        delay_sec = max(2, min(300, delay_sec))
-        db.set_secret_delay(owner_id, chat_id, delay_sec)
-        asyncio.create_task(
-            send_temp_business_notice(
-                bot,
-                bc_id,
-                chat_id,
-                f"✦ <b>Тайный чат включён.</b>\nТвои сообщения будут удаляться через <b>{delay_sec} сек.</b>",
-                delay=3.5,
-            )
-        )
-        return
-
-    # ---------- .afk / .афк (PLUS) ----------
-    if cmd in (".afk", ".афк"):
-        await clean_cmd_msg()
-        if not db.has_plus(owner_id):
-            asyncio.create_task(
-                send_temp_business_notice(
-                    bot, bc_id, chat_id, "✦ Команда <code>.afk</code> доступна только с <b>Daruv Plus</b>.", delay=4.0
-                )
-            )
-            return
-        if arg.lower() in ("off", "выкл"):
-            db.clear_afk(owner_id)
-            asyncio.create_task(
-                send_temp_business_notice(bot, bc_id, chat_id, "○ <b>Режим AFK выключен.</b>", delay=3.0)
-            )
-            return
-        reason = arg or "Занят, отвечу позже"
-        db.set_afk(owner_id, reason)
-        asyncio.create_task(
-            send_temp_business_notice(
-                bot,
-                bc_id,
-                chat_id,
-                f"✦ <b>AFK включён.</b>\nПричина: <i>{html.escape(reason)}</i>",
-                delay=3.5,
-            )
-        )
-        return
-
-    # ---------- .react / .реакция (PLUS) ----------
+    # ---------- Автореакция ----------
     if cmd in (".react", ".реакция"):
         await clean_cmd_msg()
         if not db.has_plus(owner_id):
@@ -7304,17 +7074,32 @@ async def on_business_message(message: Message, bot: Bot) -> None:
             )
             return
 
-        limit = int(arg) if arg.isdigit() else 5
-        limit = max(1, min(50, limit))
-        # Удаляем последние N ID перед командой
-        ids_to_del = [message.message_id - i for i in range(1, limit + 1) if message.message_id - i > 0]
-        for mid in ids_to_del:
-            mark_self_deleted(bc_id, mid)
-        with suppress(Exception):
-            await bot.delete_business_messages(
-                business_connection_id=bc_id,
-                message_ids=ids_to_del,
-            )
+        if arg and (not arg.isascii() or not arg.isdigit() or len(arg)>2 or not 1<=int(arg)<=50):
+            await _mute_owner_notice(bot, owner_id, "Формат: .clear 1–50")
+            return
+        limit = int(arg or 5)
+        rows = db.conn.execute(
+            "SELECT message_id FROM chat_log WHERE owner_id=? AND chat_id=? AND deleted=0 "
+            "AND message_id<? AND ts>? ORDER BY message_id DESC LIMIT ?",
+            (owner_id,chat_id,message.message_id,int(time.time())-48*3600,limit),
+        ).fetchall()
+        ids = [row[0] for row in rows]
+        if not ids:
+            await _mute_owner_notice(bot, owner_id, "Нет доступных сообщений за последние 48 часов.")
+            return
+        for mid in ids:
+            mark_self_deleted(bc_id,mid)
+        try:
+            await bot.delete_business_messages(business_connection_id=bc_id,message_ids=ids)
+        except Exception:
+            for mid in ids:
+                SELF_DELETED_IDS.pop((bc_id,mid),None)
+            await _mute_owner_notice(bot,owner_id,"Очистка не подтверждена. Проверь право Daruv удалять сообщения в этом чате.")
+            return
+        with db.conn:
+            db.conn.executemany("UPDATE chat_log SET deleted=1 WHERE owner_id=? AND chat_id=? AND message_id=?",
+                                [(owner_id,chat_id,mid) for mid in ids])
+        await _mute_owner_notice(bot,owner_id,f"Очистка завершена. Обработано сообщений: {len(ids)}.")
         return
 
 
@@ -7325,7 +7110,7 @@ async def on_business_message(message: Message, bot: Bot) -> None:
 
 @router.edited_business_message()
 async def on_edited_business_message(message: Message, bot: Bot) -> None:
-    """Перехватывает редактирование сообщения собеседником при включённом .editlog (Plus)."""
+    """Обновляет текст сообщения в истории при редактировании."""
     bc_id = message.business_connection_id
     if not bc_id or not message.from_user:
         return
@@ -7355,35 +7140,10 @@ async def on_edited_business_message(message: Message, bot: Bot) -> None:
 
     _, new_content, _ = extract_message_payload(message)
     cached = db.get_cached_message(bc_id, chat_id, message.message_id)
-    old_content = cached["text_content"] if cached else ""
 
     # Обновляем кэш новым текстом, чтобы следующие правки или удаление были актуальными
     if cached:
         db.update_cached_message_text(bc_id, chat_id, message.message_id, new_content)
-
-    if not db.has_plus(owner_id) or not db.is_editlog_enabled(owner_id, chat_id):
-        return
-
-    if not old_content or old_content == new_content:
-        return
-
-    peer_label = format_peer_label(sender.username or "", sender.full_name or "", chat_id)
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[[styled_btn("✕ Скрыть", style="danger", callback_data="delete_this")]]
-    )
-    with suppress(TelegramBadRequest, TelegramForbiddenError):
-        await bot.send_message(
-            chat_id=owner_id,
-            text=(
-                f"◇ <b>Отредактированное сообщение (.editlog)</b>\n"
-                f"───────────────\n"
-                f"○ Собеседник: <b>{html.escape(peer_label)}</b>\n\n"
-                f"<b>Было:</b>\n<blockquote>{html.escape(old_content[:450])}</blockquote>\n\n"
-                f"<b>Стало:</b>\n<blockquote>{html.escape(new_content[:450])}</blockquote>"
-            ),
-            reply_markup=kb,
-        )
-
 
 @router.deleted_business_messages()
 async def on_deleted_business_messages(event: BusinessMessagesDeleted, bot: Bot) -> None:

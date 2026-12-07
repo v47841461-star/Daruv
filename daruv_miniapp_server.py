@@ -20,6 +20,8 @@ import signal
 import socket
 import sqlite3
 import daruv_ai
+import daruv_preferences as prefs
+import shutil
 import daruv_downloads
 import sys
 import threading
@@ -251,8 +253,8 @@ html,body{background:#111418;min-height:100%;overscroll-behavior-x:none}
 .tabs button{min-width:0;min-height:44px;padding:3px 0;white-space:nowrap;font-size:10px;border-radius:999px}
 .tabs button svg{width:22px;height:22px}
 .tabs button.on{color:#ee88b2}.tabs button:active{transform:scale(.94)}
-.shell>section.tab-arrive{animation:tab-arrive .25s ease both}
-@keyframes tab-arrive{from{opacity:.7;transform:translateX(var(--tab-enter,10px))}to{opacity:1;transform:translateX(0)}}
+.shell>section.tab-arrive{animation:tab-arrive .32s cubic-bezier(.2,.72,.24,1) both}
+@keyframes tab-arrive{from{opacity:.7;transform:perspective(750px) translate3d(var(--tab-enter,10px),0,-16px) rotateY(var(--tab-angle,4deg))}to{opacity:1;transform:translateX(0)}}
 .home-brand{gap:12px;padding:0;margin:6px 0 20px;min-height:54px}
 .home-brand img{width:56px;height:56px;border-radius:50%;object-fit:contain;filter:drop-shadow(0 3px 6px #0005)}
 .home-identity{flex:1;min-width:0}.home-brand h1{font-size:30px;font-weight:750;line-height:1.05;letter-spacing:-.04em}.home-kicker{display:none}
@@ -338,6 +340,18 @@ html,body{background:#111418;min-height:100%;overscroll-behavior-x:none}
 .tabs .ind:before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;background:radial-gradient(ellipse at var(--glint,50%) 4%,#e0ffff7d,transparent 58%),linear-gradient(112deg,#9fddeb2b,#b3a5df21 44%,#ffb9cf35);transition:opacity .15s}
 .tabs.tracking .ind:before{opacity:1}.tabs.tracking .ind{scale:1.025 1.035}
 @media(prefers-reduced-motion:reduce){.tabs.tracking .ind{scale:1}}
+
+.profile-tools{display:grid;gap:10px;background:none;border:0;box-shadow:none;padding:0;overflow:visible}
+.profile-tools .quick-row{border:1px solid var(--line);border-radius:26px;background:linear-gradient(145deg,#343a40,#22272c);min-height:62px;padding:10px 16px}
+#peer-open{border:0;background:transparent;color:inherit;padding:0;border-radius:50%;cursor:pointer}
+.peer-details{text-align:center}.peer-details .av{margin:0 auto 12px;width:68px;height:68px}.peer-details p{white-space:pre-wrap;overflow-wrap:anywhere}
+.msgs{max-width:620px;width:100%;margin:auto;box-sizing:border-box;gap:7px}.msgs .b{max-width:85%;overflow-wrap:anywhere;box-shadow:none}
+.msgs .in{border-radius:18px 18px 18px 7px}.msgs .out{border-radius:18px 18px 7px 18px}
+.tabs{perspective:650px}.tabs .ind{transform-style:preserve-3d;will-change:transform}
+.tabs .ind:after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;transform:rotateY(var(--tilt,0deg)) translateZ(4px);background:linear-gradient(115deg,#eef8ff30,transparent 45%,#898fbe22);box-shadow:inset 0 1px 2px #fff8,inset 0 -3px 4px #1212256b,0 4px 8px #0005;transition:transform .19s ease-out}
+.shell{perspective:1000px;touch-action:pan-y}.shell>section{transform-origin:50% 45%}
+@media(prefers-reduced-motion:reduce){.tabs .ind:after,.shell>section{transform:none!important;transition:none!important}}
+.orbit-key{display:block;margin:10px auto 0;background:none;color:var(--mut);border:0;min-width:44px;min-height:44px;cursor:pointer}.orbit-art{display:grid;place-items:center;font-size:52px;color:#edbedc;height:100px;animation:orbit-turn 4s ease-in-out infinite}@keyframes orbit-turn{50%{transform:perspective(380px) rotateY(145deg) scale(1.15)}}@media(prefers-reduced-motion:reduce){.orbit-art{animation:none}}
 </style></head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i></div>
@@ -359,7 +373,7 @@ html,body{background:#111418;min-height:100%;overscroll-behavior-x:none}
   <button data-t="chats"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>Чаты</button>
   <button data-t="me"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Профиль</button>
 </nav>
-<section class="view" id="view" aria-hidden="true" aria-label="Переписка"><header class="vh glass"><button class="back" id="back" aria-label="Вернуться к чатам" data-icon="back"></button><div id="vav"></div><div><b id="vn"></b><span id="vs"></span></div></header><div class="msgs" id="msgs" role="log" aria-label="Сообщения"></div></section>
+<section class="view" id="view" aria-hidden="true" aria-label="Переписка"><header class="vh glass"><button class="back" id="back" aria-label="Вернуться к чатам" data-icon="back"></button><button id="peer-open" type="button" aria-label="Профиль собеседника"><span id="vav"></span></button><div><b id="vn"></b><span id="vs"></span></div></header><div class="msgs" id="msgs" role="log" aria-label="Сообщения"></div></section>
 <section class="view" id="adm" aria-hidden="true" aria-label="Админ-панель"><header class="vh glass"><button class="back" id="aback" aria-label="Вернуться в профиль" data-icon="back"></button><div><b>Админ-панель</b><span>пользователи и подписки</span></div></header><div class="body">
   <section class="sb glass" id="amusic" style="margin-top:0;margin-bottom:12px"></section><input type="file" class="file" id="mfile" accept="audio/*,.mp3,.m4a,.ogg,.wav">
   <div class="stats" id="astats"></div>
@@ -382,39 +396,16 @@ var C=[
 ['mod','.clear [количество]','.очистить','Удаляет последние сообщения',['.clear 10'],1],
 ['mod','.react эмодзи','.реакция','Добавляет реакцию на новые сообщения',['.react 🔥','.react off'],1],
 ['dl','.dl ссылка','.скачать','TikTok, Instagram, YouTube и Pinterest. YouTube до 500 МБ — крупные файлы по временной ссылке',['.dl https://youtu.be/…','.dl https://vm.tiktok.com/…','.dl https://instagram.com/reel/…','.dl https://pin.it/…']],
-['auto','.afk [причина]','.афк','Сообщает собеседникам, что ты занят',['.afk Скоро вернусь','.afk off'],1],
-['auto','.tpl [название]','.шаблон','Сохраняет и отправляет шаблоны ответов',['.tpl save цена Стоимость — 500 ₽','.tpl цена','.tpl list'],1],
-['auto','.later время текст','.позже','Отправляет сообщение в этот чат позже',['.later 10m Скоро буду'],1],
-['auto','.remind время текст','.напомни','Присылает напоминание тебе в личку',['.remind 30m Позвонить'],1],
-['auto','.bday дд.мм [текст]','.др','Поздравляет собеседника с днём рождения',['.bday 25.12 С днём рождения!','.bday off'],1],
 ['privacy','.save','.сейв','Сохраняет выбранное сообщение или медиа в боте',['.save'],1],
-['privacy','.editlog','.редакт','Сохраняет изменения сообщений собеседника',['.editlog'],1],
-['privacy','.secret [секунды]','.секрет','Удаляет твои сообщения через заданное время',['.secret 10','.secret off'],1],
 ['privacy','.antimute','.антимут','Одна попытка восстановления быстро удалённого сообщения',['.antimute'],1],
 ['privacy','.export','.экспорт','Выгружает сохранённую переписку в файл',['.export'],1],
-['privacy','.stats','.стат','Показывает статистику этой переписки',['.stats'],1],
 ['privacy','.photo','.фото','Запрашивает фото с подтверждением отправки',['.photo'],1],
 ['privacy','.geo','.гео','Запрашивает геопозицию с согласия собеседника',['.geo'],1],
 ['tools','.tr [язык] [текст]','.перевод','Переводит текст или сообщение в ответе',['.tr en','.tr en Привет'],1],
 ['tools','.tts текст','.голос','Превращает текст в голосовое сообщение',['.tts Привет!'],1],
-['tools','.stt','.расшифровка','Расшифровывает голосовое или кружок в ответе',['.stt'],1],
-['tools','.calc выражение','.счёт, .счет','Вычисляет математическое выражение',['.calc 2+2*2'],1],
-['tools','.qr текст или ссылка','.кьюар','Создаёт QR-код',['.qr https://t.me/daruv_bot'],1],
+['tools','.stt','.расшифровка','Расшифровывает голосовое или кружок в ответе',['.stt','.stt en','.stt ru'],1],
 ['tools','.time [город]','.время','Показывает время и дату в городе',['.time','.time токио','.time +5']],
 ['tools','.pass [длина]','.пароль','Присылает новый пароль только тебе в личку',['.pass','.pass 24']],
-['txt','.quote [текст]','.цитата','Создаёт картинку-цитату из сообщения',['.quote'],1],
-['txt','.kao [название]','.рожа','Отправляет текстовый смайлик',['.kao shrug','.kao hug','.kao flip']],
-['txt','.clap текст','.клап','Добавляет хлопки между словами',['.clap это было круто']],
-['txt','.mock текст','.сарказм','Чередует заглавные и строчные буквы',['.mock да конечно']],
-['txt','.spoiler текст','.спойлер','Скрывает текст под спойлером',['.spoiler секрет']],
-['fun','.compliment','.комплимент','Отправляет случайный комплимент',['.compliment']],
-['fun','.roll [кубики]','.кубы','Бросает несколько кубиков с нужными гранями',['.roll 2d6','.roll 1d20+3']],
-['fun','.rand [от] [до]','.число','Выбирает случайное число',['.rand','.rand 50','.rand 10 20']],
-['fun','.pick варианты','.выбор','Выбирает один из твоих вариантов',['.pick пицца | суши | шаурма']],
-['fun','.rate [текст]','.оценка','Даёт случайную шуточную оценку',['.rate мой день']],
-['fun','.match имя | имя','.пара','Считает шуточную совместимость имён',['.match Аня','.match Аня | Ваня']],
-['fun','.tod','.правда','Предлагает вопрос или действие для игры',['.tod']],
-['fun','.wish','.предсказание','Отправляет короткое пожелание',['.wish']],
 ['fx','.fake [режим]','.фейк','Показывает статус набора, голосового или кружка',['.fake typing','.fake voice','.fake video']],
 ['fx','.dox [имя]','.докс','Имитация поиска данных — только шутка',['.dox','.dox Саша']],
 ['fx','.snos [причина]','.снос','Имитация жалоб — только шутка',['.snos']],
@@ -471,32 +462,32 @@ function empty(ic,title,text,extra){return '<div class="empty glass"><div class=
 /* Availability filtering also applies while searching; categories stay meaningful. */
 function commandPreview(c){
  var cmd=c[1].split(' ')[0],specific={
- '.calc':['.calc 2+2*2','6','sliders'],'.tr':['.tr en Привет','Hello!','type'],
+ '.tr':['.tr en Привет','Hello!','type'],
  '.tts':['.tts Привет!','▂▅▆▃▇▂  0:02','chat'],'.stt':['.stt','Голосовое, на которое ты ответил, появится в чате текстом','type'],
- '.qr':['.qr Привет','QR-код готов','grid'],'.time':['.time токио','Местные дата и время в Токио','clock'],
- '.pass':['.pass','Пароль в личном чате','lock'],'.roll':['.roll 2d6','⚄ + ⚁ = 7','grid'],
- '.rand':['.rand 50','24','grid'],'.pick':['.pick чай | кофе','Кофе ☕','check'],
- '.compliment':['.compliment','У тебя всё получится ✨','heart'],
- '.wish':['.wish','Пусть сегодня будет хороший день!','heart'],
- '.quote':['.quote Привет!','«Привет!»','chat'],'.kao':['.kao shrug','¯\\_(ツ)_/¯','heart'],
- '.clap':['.clap это круто','👏 это 👏 круто 👏','type'],'.mock':['.mock да конечно','дА кОнЕчНо','type'],
- '.spoiler':['.spoiler текст','Скрытый текст','lock'],'.dl':['.dl https://youtu.be/…','Бот отправляет скачанное видео или ссылку на большой файл','download'],
- '.afk':['.afk Скоро вернусь','Скоро вернусь','clock'],'.later':['.later 10m Скоро буду','Через 10 минут в чате появится «Скоро буду»','clock'],
- '.remind':['.remind 30m Позвонить','Через 30 минут бот напомнит в личке: «Позвонить»','clock'],
- '.bday':['.bday 25.12 С праздником!','25 декабря бот отправит «С праздником!»','heart'],'.tpl':['.tpl save цена Стоимость — 500 ₽','Сохранён шаблон «цена» с текстом «Стоимость — 500 ₽»','chat'],
- '.rate':['.rate мой день','8 / 10','star'],'.match':['.match Аня | Ваня','75% · шуточный результат','heart'],
- '.tod':['.tod','Назови любимый фильм','chat'],
+ '.time':['.time токио','Местные дата и время в Токио','clock'],
+ '.pass':['.pass','Пароль в личном чате','lock'],
+
+
+
+
+
+ '.dl':['.dl https://youtu.be/…','Бот отправляет скачанное видео или ссылку на большой файл','download'],
+
+
+
+
+
  '.mute':['.mute 10m','На 10 минут новые сообщения собеседника удаляются','clock'],
  '.unmute':['.unmute','Мут снят. Собеседник снова может писать','chat'],
  '.stop':['.stop','Текущая анимация остановлена','check'],
  '.clear':['.clear 10','Удаляет до 10 последних доступных сообщений','trash'],
  '.react':['.react 🔥','На новое сообщение ставится 🔥','heart'],
  '.save':['.save','Сообщение, на которое ты ответил, приходит тебе в личку с ботом','download'],
- '.editlog':['.editlog','Если собеседник изменит сообщение, бот пришлёт тебе обе версии','chat'],
- '.secret':['.secret 10','Твоё следующее сообщение исчезнет через 10 секунд','clock'],
+
+
  '.antimute':['.antimute','Если твоё сообщение быстро удалят, бот попробует вернуть его один раз','shield'],
  '.export':['.export','В личку приходит файл с историей этого чата','download'],
- '.stats':['.stats','Появится статистика сообщений в этом чате','signal'],
+
  '.photo':['.photo','В чате появится ссылка, по которой собеседник может отправить селфи','chat'],
  '.geo':['.geo','В чате появится ссылка, по которой собеседник может поделиться геопозицией','chat'],
  '.fake':['.fake typing','Собеседник видит статус «печатает…»','chat'],
@@ -566,72 +557,72 @@ function fmtT(ts){var d=new Date(ts*1000),n=new Date();if(d.toDateString()===n.t
 var TL={photo:'Фото',video:'Видео',voice:'Голосовое',video_note:'Кружок',audio:'Аудио',document:'Файл',sticker:'Стикер',animation:'GIF',other:'Сообщение'};
 function lastText(m){return m.t?m.t:(TL[m.k]||'Сообщение')}
 function locked(){return empty('lock','Сохрани важное с Plus','Переписка, удалённые и изменённые сообщения из подключённых чатов — в одном месте.','<button class="btn" data-pay="1">Открыть Daruv Plus</button>')}
-function loadChats(){$('chats').innerHTML='<div class="skeleton" aria-label="Загрузка чатов"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div>';api('/api/chats').then(function(d){CHATS=d.chats||[];if(d.locked){$('chats').innerHTML=locked();return}if(!CHATS.length){$('chats').innerHTML=empty('chat','Здесь будут твои чаты','Сообщения из подключённых чатов появятся здесь, когда Daruv их сохранит.');return}$('chats').innerHTML=CHATS.map(function(c){var m=c.last||{},nm=c.name||(c.username?'@'+c.username:'ID '+c.id);return '<button class="row glass" data-chat="'+c.id+'">'+avatar(nm,c.id,'/api/avatar?id='+c.id+au())+'<span class="rm"><span class="rt"><span class="rn">'+esc(nm)+'</span><span class="rd">'+(m.ts?fmtT(m.ts):'')+'</span></span><span class="rl'+(m.d?' del':'')+'">'+(m.d?icon('trash',12)+'Сообщение удалено':(m.o?'<span style="color:var(--pink2)">Ты:</span>':'')+esc(lastText(m)))+(newDel(c)?'<span class="bdg" aria-label="Новых удалённых сообщений: '+newDel(c)+'">'+newDel(c)+'</span>':'')+'</span></span></button>'}).join('')}).catch(function(){$('chats').innerHTML=empty('signal',INIT?'Не удалось загрузить':'Открой через Telegram',INIT?'Проверь соединение и попробуй снова.':'Чаты доступны в Mini App внутри бота.','<button class="btn ghost" data-reload-chats="1">Повторить</button>')})}
+var CHAT_FETCH=null,CHAT_LOADED=0,CHAT_EPOCH=0;
+var recentThreads=new Map();
+function rememberThread(id,html,chat){
+  recentThreads.delete(id);
+  recentThreads.set(id,{html:html,ts:Date.now(),deleted:chat.del||0,last:chat.last&&chat.last.ts});
+  if(recentThreads.size>3)recentThreads.delete(recentThreads.keys().next().value);
+}
+function loadChats(force){if(CHAT_FETCH&&!force)return CHAT_FETCH;if(!force&&Date.now()-CHAT_LOADED<12000)return;var epoch=++CHAT_EPOCH;if(!CHAT_LOADED)$('chats').innerHTML='<div class="skeleton" aria-label="Загрузка чатов"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div>';CHAT_FETCH=api('/api/chats').then(function(d){if(epoch!==CHAT_EPOCH)return;CHAT_LOADED=Date.now();CHATS=d.chats||[];if(d.locked){recentThreads.clear();$('chats').innerHTML=locked();return}if(!CHATS.length){$('chats').innerHTML=empty('chat','Здесь будут твои чаты','Сообщения из подключённых чатов появятся здесь, когда Daruv их сохранит.');return}$('chats').innerHTML=CHATS.map(function(c){var m=c.last||{},nm=c.name||(c.username?'@'+c.username:'ID '+c.id);return '<button class="row glass" data-chat="'+c.id+'">'+avatar(nm,c.id,'/api/avatar?id='+c.id+au())+'<span class="rm"><span class="rt"><span class="rn">'+esc(nm)+'</span><span class="rd">'+(m.ts?fmtT(m.ts):'')+'</span></span><span class="rl'+(m.d?' del':'')+'">'+(m.d?icon('trash',12)+'Сообщение удалено':(m.o?'<span style="color:var(--pink2)">Ты:</span>':'')+esc(lastText(m)))+(newDel(c)?'<span class="bdg" aria-label="Новых удалённых сообщений: '+newDel(c)+'">'+newDel(c)+'</span>':'')+'</span></span></button>'}).join('')}).catch(function(){if(epoch!==CHAT_EPOCH||CHAT_LOADED)return;$('chats').innerHTML=empty('signal',INIT?'Не удалось загрузить':'Открой через Telegram',INIT?'Проверь соединение и попробуй снова.':'Чаты доступны в Mini App внутри бота.','<button class="btn ghost" data-reload-chats="1">Повторить</button>')}).finally(function(){if(epoch===CHAT_EPOCH)CHAT_FETCH=null});return CHAT_FETCH}
 var SEEN={},CHAT_REQUEST=0;try{SEEN=JSON.parse(localStorage.getItem('daruv_seen')||'{}')||{}}catch(e){SEEN={}}
 function newDel(c){return Math.max(0,(c.del||0)-(SEEN[c.id]||0))}
 function markSeen(id){var c=(CHATS||[]).filter(function(x){return x.id==id})[0];if(!c)return;SEEN[c.id]=c.del||0;try{localStorage.setItem('daruv_seen',JSON.stringify(SEEN))}catch(e){}var b=document.querySelector('[data-chat="'+id+'"] .bdg');if(b)b.remove()}
-function openChat(id){var req=++CHAT_REQUEST,c=(CHATS||[]).filter(function(x){return x.id==id})[0]||{id:id},nm=c.name||(c.username?'@'+c.username:'ID '+id);$('vav').innerHTML=avatar(nm,id,'/api/avatar?id='+id+au());$('vn').textContent=nm;$('vs').textContent=c.username?'@'+c.username:'Сохранённая переписка';markSeen(id);$('msgs').innerHTML='<div class="day">Загружаю сообщения…</div>';$('view').classList.add('on');$('view').setAttribute('aria-hidden','false');$('tabs').classList.add('hide');$('tabs').inert=true;$('shell').inert=true;$('mus').inert=true;$('back').focus();hap();try{tg.BackButton.show()}catch(e){}api('/api/chat?id='+id).then(function(d){if(req!==CHAT_REQUEST)return;var h='',day='';(d.messages||[]).forEach(function(m){var dd=new Date(m.ts*1000).toLocaleDateString('ru',{day:'numeric',month:'long'});if(dd!==day){day=dd;h+='<div class="day">'+dd+'</div>'}var src='/api/file?c='+id+'&m='+m.id+au(),media='';if(m.f){if(m.k==='photo'||m.k==='sticker')media='<img class="'+(m.k==='sticker'?'stk':'')+'" src="'+src+'" alt="'+(TL[m.k]||'Изображение')+'" onerror="this.outerHTML=\'<span class=fl>Изображение недоступно</span>\'">';else if(m.k==='video'||m.k==='animation'||m.k==='video_note')media='<video src="'+src+'" controls playsinline preload="metadata"></video>';else if(m.k==='voice'||m.k==='audio')media='<audio src="'+src+'" controls preload="none"></audio>';else media='<span class="fl">'+(TL[m.k]||'Файл')+'</span>'}else if(m.k!=='text')media='<span class="fl">'+(TL[m.k]||'')+'</span>';var tm=new Date(m.ts*1000).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'});h+='<div class="b '+(m.o?'out':'in')+(m.d?' dl':'')+'"'+(m.t?' data-msg="'+esc(m.t)+'"':'')+'>'+(m.d?'<div class="dh">'+icon('trash',12)+'Сообщение удалено</div>':'')+'<div class="tx">'+media+(m.k==='sticker'&&m.f?'':esc(m.t))+'</div><span class="mt">'+(m.e?'изм. · ':'')+tm+'</span></div>'});$('msgs').innerHTML=h||'<div class="day">Сообщений пока нет</div>';$('msgs').scrollTop=1e9}).catch(function(e){if(req!==CHAT_REQUEST)return;$('msgs').innerHTML=e===403?locked():empty('signal','Не удалось загрузить','Вернись в список чатов и попробуй ещё раз.')})}
+function openChat(id){var req=++CHAT_REQUEST,c=(CHATS||[]).filter(function(x){return x.id==id})[0]||{id:id},nm=c.name||(c.username?'@'+c.username:'ID '+id);$('vav').innerHTML=avatar(nm,id,'/api/avatar?id='+id+au());$('vn').textContent=nm;$('vs').textContent=c.username?'@'+c.username:'Сохранённая переписка';$('peer-open').dataset.peer=id;var cached=recentThreads.get(id),eligible=ME&&ME.plus&&ME.plus.state!=='none'&&(!ME.plus.until||ME.plus.until<0||ME.plus.until*1000>Date.now());if(!eligible||!cached||Date.now()-cached.ts>12000||cached.deleted!==(c.del||0)||cached.last!==(c.last&&c.last.ts))cached=null;$('msgs').innerHTML=cached?cached.html:'<div class="day">Загружаю сообщения…</div>';$('view').classList.add('on');$('view').setAttribute('aria-hidden','false');$('tabs').classList.add('hide');$('tabs').inert=true;$('shell').inert=true;$('mus').inert=true;$('back').focus();hap();try{tg.BackButton.show()}catch(e){}if(cached){$('msgs').scrollTop=1e9;return}api('/api/chat?id='+id).then(function(d){if(req!==CHAT_REQUEST)return;markSeen(id);var h='',day='';(d.messages||[]).forEach(function(m){var dd=new Date(m.ts*1000).toLocaleDateString('ru',{day:'numeric',month:'long'});if(dd!==day){day=dd;h+='<div class="day">'+dd+'</div>'}var src='/api/file?c='+id+'&m='+m.id+au(),media='';if(m.f){if(m.k==='photo'||m.k==='sticker')media='<img class="'+(m.k==='sticker'?'stk':'')+'" src="'+src+'" alt="'+(TL[m.k]||'Изображение')+'" onerror="this.outerHTML=\'<span class=fl>Изображение недоступно</span>\'">';else if(m.k==='video'||m.k==='animation'||m.k==='video_note')media='<video src="'+src+'" controls playsinline preload="metadata"></video>';else if(m.k==='voice'||m.k==='audio')media='<audio src="'+src+'" controls preload="none"></audio>';else media='<a class="fl" download href="'+esc(src)+'">Скачать файл</a>'}else if(m.k!=='text')media='<span class="fl">'+(TL[m.k]||'')+'</span>';var tm=new Date(m.ts*1000).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'});h+='<div class="b '+(m.o?'out':'in')+(m.d?' dl':'')+'"'+(m.t?' data-msg="'+esc(m.t)+'"':'')+'>'+(m.d?'<div class="dh">'+icon('trash',12)+'Сообщение удалено</div>':'')+'<div class="tx">'+media+(m.k==='sticker'&&m.f?'':esc(m.t))+'</div><span class="mt">'+(m.e?'изм. · ':'')+tm+'</span></div>'});$('msgs').innerHTML=h||'<div class="day">Сообщений пока нет</div>';rememberThread(id,$('msgs').innerHTML,c);$('msgs').scrollTop=1e9}).catch(function(e){if(req!==CHAT_REQUEST)return;$('msgs').innerHTML=e===403?locked():empty('signal','Не удалось загрузить','Вернись в список чатов и попробуй ещё раз.')})}
+async function openPeer(id){
+ var c=(CHATS||[]).find(x=>x.id==id);if(!c)return;
+ sheet('<section class="peer-details" id="peer-card"></section><button class="btn ghost w" data-close="1">Закрыть</button>');
+ var node=$('peer-card');
+ function draw(d,status){
+   node.innerHTML=avatar(d.name||d.username||'?',id,'/api/avatar?id='+id+au())+'<h3>'+esc(d.name||'Собеседник')+'</h3>'+
+    (d.username?'<p>@'+esc(d.username)+'</p>':'')+'<p class="mut">'+esc(d.bio||status)+'</p>';
+ }
+ draw(c,'Загружаю описание…');
+ try{var d=await api('/api/peer?id='+id);if(node.isConnected)draw(d,'Описание недоступно')}
+ catch(e){if(node.isConnected)draw(c,'Описание недоступно')}
+}
 function closeChat(){CHAT_REQUEST++;$('view').classList.remove('on');$('adm').classList.remove('on');$('view').setAttribute('aria-hidden','true');$('adm').setAttribute('aria-hidden','true');$('tabs').classList.remove('hide');$('tabs').inert=false;$('shell').inert=false;$('mus').inert=false;try{tg.BackButton.hide()}catch(e){}var b=document.querySelector('#tabs button.on');if(b)b.focus()}
 
 /* Profile, plans and Telegram Stars payment. */
-function loadMe(){return api('/api/me').then(function(d){ME=d;musSetup(d.music);renderMe()}).catch(function(){var u=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user;ME=u?{name:u.first_name,username:u.username,photo:u.photo_url,id:u.id,plus:{state:'none'},offline:true}:null;renderMe()})}
+function loadMe(){return api('/api/me').then(function(d){if(ME&&ME.plus&&d.plus&&ME.plus.state!==d.plus.state){CHAT_EPOCH++;CHAT_FETCH=null;CHAT_LOADED=0;CHATS=null;recentThreads.clear();$('chats').innerHTML=''}ME=d;musSetup(d.music);renderMe();syncPrefs();if(!CHAT_FETCH&&!CHAT_LOADED&&d.plus&&d.plus.state!=='none')loadChats()}).catch(function(){var u=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user;ME=u?{name:u.first_name,username:u.username,photo:u.photo_url,id:u.id,plus:{state:'none'},offline:true}:null;renderMe()})}
 function renderMe(){
   var d=ME;if(!d){$('me').innerHTML=empty('signal','Открой через Telegram','Твой профиль и подписка доступны в Mini App внутри бота.');return}
   var p=d.plus||{state:'none'},nm=d.name||'Пользователь',pill,big,mut,pc=0,btn;
   if(p.state==='forever'){pill='<span class="pill pk">✦ Навсегда</span>';big='Твой безлимит';mut='Подписка не заканчивается';pc=100;btn=''}
-  else if(p.state==='active'){pill='<span class="pill on">Активна</span>';big='Ещё '+daysText(p.days);mut='до '+new Date(p.until*1000).toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'});pc=Math.max(4,Math.min(100,p.days/30*100));btn='Продлить Plus'}
+  else if(p.state==='active'){pill='<span class="pill on">Активна</span>';big='Ещё '+(p.until*1000-Date.now()<86400000?Math.max(1,Math.ceil((p.until*1000-Date.now())/60000))+' мин':daysText(p.days));mut='до '+new Date(p.until*1000).toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'});pc=Math.max(4,Math.min(100,p.days/30*100));btn='Продлить Plus'}
   else{pill='<span class="pill">Не активна</span>';big='Plus выключен';mut='Открой удалёнки, чаты и все команды';btn='Открыть Daruv Plus'}
   $('me').innerHTML='<div class="pf glass">'+avatar(nm,d.id,d.photo)+'<h2>'+esc(nm)+'</h2><div class="nk">'+(d.username?'@'+esc(d.username):'ID '+esc(d.id))+'</div></div>'+
   (d.offline?'<div class="notice">Не удалось обновить профиль и подписку. Попробуй ещё раз.</div><button class="btn ghost w" data-reload-me="1">Обновить профиль</button>':'<div class="sb glass"><div class="sbt"><b style="font-size:17px">Daruv Plus</b>'+pill+'</div><div class="big2">'+big+'</div><div class="mut">'+mut+'</div><div class="bar" aria-hidden="true"><i style="width:'+pc+'%"></i></div>'+(btn?'<button class="btn w" data-pay="1">'+btn+'</button>':'')+'</div><div class="stats"><div class="stat glass"><span class="mut">Баланс</span><b>'+(d.balance||0)+' ★</b></div><div class="stat glass"><span class="mut">Сохранено чатов</span><b>'+(d.chats||0)+'</b></div></div>')+
+  (!d.offline&&d.bot?'<button class="btn ghost w" data-invite="1">Пригласить друга · +1 день Plus</button>':'')+
+  '<button class="orbit-key" type="button" aria-label="Созвездие Daruv" data-orbit="1">✦</button>'+
   (d.admin?'<button class="btn white w" data-admin="1" style="margin-top:14px">'+icon('shield',18)+'Админ-панель</button>':'');
 }
 var PAYING=false;
-function showPlans(){var p=ME&&ME.prices;if(!p){api('/api/me').then(function(d){ME=d;showPlans()}).catch(function(){toast('Открой приложение через Telegram')});return}var save=Math.round((1-(p['30d']/30)/(p['7d']/7))*100);function row(k,t,s,hit){return '<button class="plan glass'+(hit?' hit':'')+'" data-buy="'+k+'"><span><b>'+t+'</b><span class="mut">'+s+'</span></span><span class="pr">'+esc(p[k])+' ★</span></button>'}sheet('<h3>Daruv Plus</h3><div class="mut">Выбери удобный срок.<br>Оплата звёздами Telegram.</div>'+row('unlimited','Безлимит навсегда','Один платёж. Все возможности Plus.',1)+row('30d','30 дней',save>0?'На '+save+'% выгоднее за день, чем 7 дней':'Plus на месяц')+row('7d','7 дней','Познакомиться с Plus')+'<button class="btn w ghost" data-close="1">Вернуться</button>')}
-function buy(plan){if(PAYING)return;if(!tg||!tg.openInvoice){toast('Обнови Telegram, чтобы оплатить');return}PAYING=true;toast('Открываю оплату…');post('/api/invoice',{plan:plan}).then(function(d){try{tg.openInvoice(d.link,function(st){PAYING=false;if(st==='paid'){closeSheet();toast('Оплачено. Обновляю Plus…');var n=0,old=JSON.stringify(ME&&ME.plus);(function poll(){setTimeout(function(){api('/api/me').then(function(m){ME=m;if(TAB==='me')renderMe();if(JSON.stringify(m.plus)===old&&++n<6)poll()}).catch(function(){})},1500)})()}else if(st==='failed')toast('Оплата не прошла')})}catch(e){PAYING=false;toast('Не удалось открыть оплату')}}).catch(function(){PAYING=false;toast('Не удалось создать счёт')})}
+function showPlans(){var p=ME&&ME.prices;if(!p){api('/api/me').then(function(d){ME=d;showPlans()}).catch(function(){toast('Открой приложение через Telegram')});return}if(INIT)post('/api/shop/open',{}).catch(()=>{});var save=Math.round((1-(p['30d']/30)/(p['7d']/7))*100);function row(k,t,s,hit){return '<button class="plan glass'+(hit?' hit':'')+'" data-buy="'+k+'"><span><b>'+t+'</b><span class="mut">'+s+'</span></span><span class="pr">'+esc(p[k])+' ★</span></button>'}sheet('<h3>Daruv Plus</h3><div class="mut">Выбери удобный срок.<br>Оплата звёздами Telegram.</div>'+row('unlimited','Безлимит навсегда','Один платёж. Все возможности Plus.',1)+row('30d','30 дней',save>0?'На '+save+'% выгоднее за день, чем 7 дней':'Plus на месяц')+row('7d','7 дней','Познакомиться с Plus')+'<button class="btn w ghost" data-feedback-open>Что помешало выбрать Plus?</button><button class="btn w ghost" data-close="1">Вернуться</button>')}
+function buy(plan){if(PAYING)return;if(!tg||!tg.openInvoice){toast('Обнови Telegram, чтобы оплатить');return}PAYING=true;toast('Открываю оплату…');post('/api/invoice',{plan:plan}).then(function(d){try{tg.openInvoice(d.link,function(st){PAYING=false;if(st==='paid'){closeSheet();toast('Оплачено. Обновляю Plus…');var n=0,old=JSON.stringify(ME&&ME.plus);(function poll(){setTimeout(function(){api('/api/me').then(function(m){ME=m;if(TAB==='me')renderMe();if(JSON.stringify(m.plus)!==old){CHAT_LOADED=0;loadChats(true)}else if(++n<6)poll()}).catch(function(){})},1500)})()}else if(st==='failed')toast('Оплата не прошла')})}catch(e){PAYING=false;toast('Не удалось открыть оплату')}}).catch(function(){PAYING=false;toast('Не удалось создать счёт')})}
 
 /* Navigation and accessible interactions. */
-function setTab(t){if(['home','chats','me'].indexOf(t)<0||t===TAB)return;var prev=['home','chats','me'].indexOf(TAB),next=['home','chats','me'].indexOf(t);TAB=t;['home','chats','me'].forEach(function(k,i){$('p-'+k).classList.toggle('hidden',k!==t);var b=document.querySelectorAll('#tabs button')[i];b.classList.toggle('on',k===t);if(k===t){b.setAttribute('aria-current','page');$('ind').style.transform='translateX('+i*100+'%)'}else b.removeAttribute('aria-current')});window.scrollTo(0,0);var pane=$('p-'+t);pane.style.setProperty('--tab-enter',next>prev?'16px':'-16px');pane.classList.remove('tab-arrive');void pane.offsetWidth;pane.classList.add('tab-arrive');hap();if(t==='chats')loadChats();if(t==='me')loadMe();}
+function setTab(t){if(['home','chats','me'].indexOf(t)<0||t===TAB)return;var prev=['home','chats','me'].indexOf(TAB),next=['home','chats','me'].indexOf(t);TAB=t;$('shell').style.setProperty('--tab-angle',next>prev?'5deg':'-5deg');['home','chats','me'].forEach(function(k,i){$('p-'+k).classList.toggle('hidden',k!==t);var b=document.querySelectorAll('#tabs button')[i];b.classList.toggle('on',k===t);if(k===t){b.setAttribute('aria-current','page');$('ind').style.transform='translateX('+i*100+'%)'}else b.removeAttribute('aria-current')});window.scrollTo(0,0);var pane=$('p-'+t);pane.style.setProperty('--tab-enter',next>prev?'16px':'-16px');pane.classList.remove('tab-arrive');void pane.offsetWidth;pane.classList.add('tab-arrive');hap();if(t==='chats')loadChats();if(t==='me')loadMe();}
 
 function messageStyleCatalog(){
- return {natural:['Без стиля','◯'],funny:['Смешной','😂'],cute:['Милый','💕'],confident:['Уверенный','😎'],cold:['Холодный','🧊'],kind:['Добрый','🫶'],smart:['Умный','🧠'],beautiful:['Красивый','✨'],bold:['Дерзкий','🔥'],lazy:['Ленивый','💤'],gentle:['Нежный','🌸']};
+ return {natural:['Без стиля','◯'],funny:['Смешной','🤣'],cute:['Милый','💕'],confident:['Уверенный','😎'],cold:['Холодный','🧊'],kind:['Добрый','🫶'],smart:['Умный','🧠'],beautiful:['Красивый','✨'],bold:['Дерзкий','🔥'],lazy:['Ленивый','💤'],gentle:['Нежный','🌸']};
 }
+var STYLE_WORDS={"natural": ["Без стиля", "◯", "", "Привет", "Спасибо", "Хорошо"], "funny": ["Смешной", "🤣", "", "Здарова", "Спасибки", "Лады"], "cute": ["Милый", "💕", "Слушай, ", "Приветик", "Спасибочки", "Хорошенько"], "confident": ["Уверенный", "😎", "По делу. ", "Привет", "Благодарю", "Договорились"], "cold": ["Холодный", "🧊", "Кратко. ", "Слушаю", "Принято", "Ок"], "kind": ["Добрый", "🫶", "Если удобно, ", "Рад тебя видеть", "Спасибо тебе", "С удовольствием"], "smart": ["Умный", "🧠", "Моя мысль такая: ", "Приветствую", "Благодарю", "Согласен"], "beautiful": ["Красивый", "✨", "✦ ", "Добрый день", "От души благодарю", "Прекрасно"], "bold": ["Дерзкий", "🔥", "Так, слушай. ", "Йо", "Респект", "По рукам"], "lazy": ["Ленивый", "💤", "короче, ", "прив", "спс", "ок"], "gentle": ["Нежный", "🌸", "Знаешь, ", "Привет, солнышко", "Большое спасибо", "Конечно"]};
 function messageStyle(raw,key){
- var s=String(raw==null?'':raw).trim();
- if(!s||key==='natural'||!messageStyleCatalog()[key])return s;
- // Avoid changing URLs, handles and inline code. The local formatter is deliberately conservative.
- if(/(?:https?:\/\/|www\.|t\.me\/|@[\w]+|`)/i.test(s))return s;
- var flat=s.replace(/[ \t]+/g,' ');
- var rules={
- funny:[[/^привет(?:!|[,.])?/i,'Хей!'],[/\bLOL\b/gi,'ахах'],[/отвечу позже/gi,'позже вернусь на связь'],[/немного занят/gi,'в режиме занятости']],
- cute:[[/^привет(?:!|[,.])?/i,'Приветик!'],[/отвечу позже/gi,'напишу чуть позже']],
- confident:[[/^привет(?:!|[,.])?/i,'Привет.'],[/я сейчас немного занят/gi,'Сейчас занят'],[/отвечу позже/gi,'отвечу, когда освобожусь']],
- cold:[[/^привет(?:!|[,.])?/i,'Привет.'],[/я сейчас немного занят/gi,'Занят'],[/я немного занят/gi,'Занят']],
- kind:[[/^привет(?:!|[,.])?/i,'Привет!'],[/отвечу позже/gi,'напишу, когда освобожусь']],
- smart:[[/^привет(?:!|[,.])?/i,'Приветствую.'],[/я сейчас немного занят/gi,'Сейчас я занят'],[/отвечу позже/gi,'отвечу по возможности позже']],
- beautiful:[[/^привет(?:!|[,.])?/i,'Привет!'],[/отвечу позже/gi,'напишу, как освобожусь']],
- bold:[[/^привет(?:!|[,.])?/i,'Йо!'],[/я сейчас немного занят/gi,'Сейчас занят'],[/отвечу позже/gi,'отвечу потом']],
- lazy:[[/^привет(?:!|[,.])?/i,'прив'],[/я сейчас немного занят/gi,'щас занят'],[/отвечу позже/gi,'напишу потом']],
- gentle:[[/^привет(?:!|[,.])?/i,'Привет!'],[/отвечу позже/gi,'напишу чуть позже']]
- };
- (rules[key]||[]).forEach(function(pair){flat=flat.replace(pair[0],pair[1])});
- var lower=flat.charAt(0).toLowerCase()+flat.slice(1),upper=flat.charAt(0).toUpperCase()+flat.slice(1);
- var end=function(t){return /[.!?…]$/.test(t)?t:t+'.'}, bare=function(t){return t.replace(/[.!…]+$/,'')};
- switch(key){
-  case 'funny':return bare(upper)+' 😅';
-  case 'cute':return bare(lower)+' 💕';
-  case 'confident':return end(upper.replace(/!+/g,'!'));
-  case 'cold':return end(upper.replace(/!+/g,'.').replace(/\.{2,}/g,'.'));
-  case 'kind':return end(upper)+' 🫶';
-  case 'smart':return end(upper.replace(/\s+([,.;!?])/g,'$1').replace(/!{2,}/g,'!'));
-  case 'beautiful':return '✦ '+bare(upper)+' ✨';
-  case 'bold':return /[?]$/.test(upper)?upper+' 🔥':bare(upper)+'! 🔥';
-  case 'lazy':return bare(lower.replace(/!+/g,''))+'… 💤';
-  case 'gentle':return bare(upper)+' 🌸';
-  default:return s;
- }
+ var text=String(raw||'').trim(),rule=STYLE_WORDS[key];
+ if(!text||!rule||key==='natural')return text;
+ var changed=false,pieces=text.split(/(https?:\/\/\S+|www\.\S+|t\.me\/\S+|@[\w]+|\x60[^\x60]*\x60)/ig);
+ if(!pieces.some((p,i)=>i%2===0&&p.trim()))return text;
+ pieces=pieces.map(function(p,i){if(i%2)return p;return p.replace(/[а-яёa-z]+/gi,function(word){
+   var slot=({привет:3,приветик:3,спасибо:4,хорошо:5})[word.toLowerCase()];
+   if(slot){word=rule[slot];changed=true}
+   return key==='funny'?Array.from(word,(c,n)=>n%3?c.toUpperCase():c.toLowerCase()).join(''):word;
+ })});
+ return (changed||key==='funny'?'':rule[2])+pieces.join('');
 }
 function messageStyleChoices(){var c=messageStyleCatalog(),r={};Object.keys(c).forEach(function(k){r[k]=c[k][0]});return r}
 function savedMessageStyle(){
+ if(ME&&ME.preferences)return ME.preferences.style||'natural';
  var key='natural';try{key=localStorage.getItem('daruv_message_style')||'natural'}catch(e){}
  var old={soft:'gentle',casual:'lazy',formal:'smart',bright:'beautiful',minimal:'cold'};key=old[key]||key;
  return messageStyleChoices()[key]?key:'natural';
@@ -644,16 +635,16 @@ function styleRow(k,style,source){
 }
 function openMessageStyle(){
  var choices=messageStyleCatalog(),style=savedMessageStyle(),example='Привет! Я сейчас немного занят, отвечу позже.';
- sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button type="button" class="sheet-done style-reset" id="style-reset"'+(style==='natural'?' disabled':'')+'>Убрать</button><button type="button" class="sheet-done style-close" data-close="1" aria-label="Закрыть">×</button></div><p class="style-heading-note">Выбери по примеру или введи свой текст. Обработка без ИИ.</p><div class="style-source"><label for="style-input">Твоё сообщение</label><textarea id="style-input" maxlength="2000" rows="3" placeholder="'+esc(example)+'"></textarea><div class="style-source-actions"><span class="style-current">Сейчас выбран<strong id="style-current">'+esc(choices[style][0])+'</strong></span><button type="button" class="btn ghost" id="style-copy" disabled>'+icon('copy',15)+' Копировать</button></div><div class="style-result" id="style-output" role="status" hidden></div></div><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return styleRow(k,style,example)}).join('')+'</div>');
+ sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button type="button" class="sheet-done style-reset" id="style-reset"'+(style==='natural'?' disabled':'')+'>Убрать</button><button type="button" class="sheet-done style-close" data-close="1" aria-label="Закрыть">×</button></div><p class="style-heading-note">Выбери по примеру или введи свой текст. Обработка без ИИ.</p><div class="style-source"><label for="style-input">Твоё сообщение</label><textarea id="style-input" maxlength="2000" rows="3" placeholder="'+esc(example)+'"></textarea><div class="style-source-actions"><span class="style-current">Сейчас выбран<strong id="style-current">'+esc(choices[style][0])+'</strong></span><button type="button" class="btn ghost" id="style-copy" disabled>'+icon('copy',15)+' Копировать</button></div></div><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return styleRow(k,style,example)}).join('')+'</div>');
  var panel=$('ov').querySelector('.sheet');panel.classList.add('daruv-style-sheet');
- var input=$('style-input'),output=$('style-output'),copyBtn=$('style-copy'),reset=$('style-reset'),current=$('style-current'),list=$('style-choices'),result='';
+ var input=$('style-input'),copyBtn=$('style-copy'),reset=$('style-reset'),current=$('style-current'),list=$('style-choices'),result='';
  var buttons=Array.prototype.slice.call(list.querySelectorAll('button[data-style-choice]'));
  function update(){
    var raw=input.value.trim(),source=raw||example;result=raw?messageStyle(raw,style):'';
-   output.hidden=!raw;output.textContent=result;copyBtn.disabled=!raw;reset.disabled=style==='natural';current.textContent=choices[style][0];
+   copyBtn.disabled=!raw;reset.disabled=style==='natural';current.textContent=choices[style][0];
    buttons.forEach(function(b){var k=b.dataset.styleChoice,on=k===style,preview=b.querySelector('.style-bubble'),action=b.querySelector('.style-select-label');b.setAttribute('aria-pressed',String(on));if(preview)preview.textContent=messageStyle(source,k);if(action)action.textContent=on?'✓ Выбран':'Выбрать'});
  }
- function choose(k){if(!choices[k])return;style=k;try{localStorage.setItem('daruv_message_style',style)}catch(e){}syncStyleLabel();hap();update()}
+ function choose(k){if(!choices[k])return;style=k;persistPreference('style',k);try{localStorage.setItem('daruv_message_style',style)}catch(e){}syncStyleLabel();hap();update()}
  buttons.forEach(function(b){b.onclick=function(){choose(b.dataset.styleChoice)}});
  input.oninput=update;
  copyBtn.onclick=function(){if(!copyBtn.disabled&&result){copy(result,this)}};
@@ -662,6 +653,9 @@ function openMessageStyle(){
 }
 
 document.addEventListener('click',function(e){var n=e.target.nodeType===1?e.target:e.target.parentElement;if(!n||!n.closest)return;var el;
+  if(n.closest('[data-invite]')){var link='https://t.me/'+ME.bot+'?start=ref_'+ME.id;var share='https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent('Подключай Daruv и попробуй Plus на час');if(tg&&tg.openTelegramLink)tg.openTelegramLink(share);else copy(link);return}
+  if(n.closest('[data-orbit]')){sheet('<div class="orbit-art" aria-hidden="true">✦</div><h3>Созвездие Daruv</h3><p>Ты нашёл скрытую команду. Напиши <b>.orbit</b> в личку боту.</p><button class="btn ghost w" data-close="1">Закрыть</button>');return}
+  if(el=n.closest('#peer-open')){openPeer(el.dataset.peer);return}
   if(n.closest('[data-style-open]')){openMessageStyle();return}
   if(n.closest('#open-reply')){openReply();return}
   if(n.closest('[data-close]')||n.getAttribute('data-bg')){closeSheet();return}
@@ -669,13 +663,20 @@ document.addEventListener('click',function(e){var n=e.target.nodeType===1?e.targ
   if(el=n.closest('[data-backup-create]')){createBackup(el);return}
   if(n.closest('[data-storage-retry]')){loadStorage();return}
   if(n.closest('[data-backups]')){loadBackups();return}
+  if(n.closest('[data-feedback-open]')){
+    var reasons=ME.feedback_reasons||{};
+    sheet('<h3>Что помешало?</h3>'+Object.entries(reasons).map(([k,v])=>'<button class="btn w ghost" data-feedback="'+esc(k)+'">'+esc(v)+'</button>').join('')+'<button class="btn w" data-close="1">Закрыть</button>');return
+  }
+  if(el=n.closest('[data-feedback]')){
+    el.disabled=true;post('/api/feedback',{reason:el.dataset.feedback}).then(()=>{closeSheet();toast('Спасибо. Ответ учтён.')}).catch(()=>{el.disabled=false;toast('Не удалось отправить ответ')});return
+  }
   if(el=n.closest('[data-backup-download]')){downloadBackup(el.dataset.backupDownload);return}
   if(el=n.closest('[data-buy]')){hap('medium');buy(el.dataset.buy);return}
   if(el=n.closest('[data-act]')){hap('medium');adminAct(el);return}
   if(el=n.closest('[data-user]')){userSheet(el.dataset.user);return}
   if(n.closest('[data-admin]')){openAdmin();return}
   if(n.closest('#aback')||n.closest('#back')){closeChat();return}
-  if(!n.closest('video,audio,img')&&(el=n.closest('[data-msg]'))){if(!String(getSelection()))copy(el.dataset.msg);return}
+  if(!n.closest('video,audio,img,a')&&(el=n.closest('[data-msg]'))){if(!String(getSelection()))copy(el.dataset.msg);return}
   if(el=n.closest('[data-c]')){copy(el.dataset.c,el);return}
   if(el=n.closest('[data-o]')){var id=el.dataset.o;OPEN=OPEN===id?null:id;hap();renderCmds();var updated=Array.prototype.find.call(document.querySelectorAll('[data-o]'),function(b){return b.dataset.o===id});if(updated)updated.focus({preventScroll:true});return}
   if(n.closest('[data-pay]')){hap('medium');showPlans();return}
@@ -683,7 +684,7 @@ document.addEventListener('click',function(e){var n=e.target.nodeType===1?e.targ
   if(el=n.closest('#tabs button')){setTab(el.dataset.t);return}
   if(el=n.closest('#seg button')){FILT=el.dataset.f;document.querySelectorAll('#seg button').forEach(function(b){var on=b===el;b.classList.toggle('on',on);b.classList.toggle('pl',on&&FILT==='plus');b.setAttribute('aria-pressed',String(on))});hap();renderCmds();return}
   if(n.closest('#clear-search')){$('q').value='';renderCmds();$('q').focus();return}
-  if(n.closest('[data-reload-chats]')){loadChats();return}
+  if(n.closest('[data-reload-chats]')){loadChats(true);return}
   if(n.closest('[data-reload-me]')){loadMe();return}
 });
 document.addEventListener('keydown',function(e){var s=$('ov').querySelector('.sheet');if(e.key==='Escape'){if(s)closeSheet();else if($('view').classList.contains('on')||$('adm').classList.contains('on'))closeChat()}if(s&&e.key==='Tab'){var f=Array.prototype.filter.call(s.querySelectorAll('button:not(:disabled),a[href],input,textarea,[tabindex="0"]'),function(x){return x.offsetParent!==null});if(!f.length){e.preventDefault();s.focus();return}var a=f[0],z=f[f.length-1];if(e.shiftKey&&(document.activeElement===a||document.activeElement===s)){e.preventDefault();z.focus()}else if(!e.shiftKey&&(document.activeElement===z||document.activeElement===s)){e.preventDefault();a.focus()}}});
@@ -728,7 +729,18 @@ async function openReply(){
    $('reply-retry').onclick=openReply;
  }
 }
-function uiSoundEnabled(){try{return localStorage.getItem('daruv_ui_sound')==='1'}catch(e){return false}}
+var preferenceQueue=Promise.resolve(),prefRevision=0;
+function persistPreference(key,value){
+ if(!INIT||!ME)return;
+ var snapshot=Object.assign({},ME.preferences),rev=++prefRevision;
+ ME.preferences=Object.assign({},snapshot,{[key]:value});
+ preferenceQueue=preferenceQueue.then(()=>post('/api/preferences',{key:key,value:value})).catch(function(){
+   if(rev===prefRevision){ME.preferences=snapshot;syncPrefs()}
+   toast('Не удалось сохранить настройку');
+ });
+}
+function syncPrefs(){syncStyleLabel();var b=$('ui-sound'),l=$('ui-sound-label');if(b&&l){b.setAttribute('aria-pressed',String(uiSoundEnabled()));l.textContent=uiSoundEnabled()?'Включены':'Выключены'}}
+function uiSoundEnabled(){if(ME&&ME.preferences)return !!ME.preferences.sound;try{return localStorage.getItem('daruv_ui_sound')==='1'}catch(e){return false}}
 function playUiSound(){
  if(!uiSoundEnabled())return;
  try{
@@ -746,10 +758,10 @@ function initUiGestures(){
    if(button&&!button.disabled&&button.id!=='ui-sound')playUiSound();
  },true);
  var sound=$('ui-sound'),label=$('ui-sound-label');function syncSound(){var on=uiSoundEnabled();sound.setAttribute('aria-pressed',String(on));label.textContent=on?'Включены':'Выключены'}syncSound();
- sound.onclick=function(){try{localStorage.setItem('daruv_ui_sound',uiSoundEnabled()?'0':'1')}catch(e){}syncSound();hap();playUiSound()};
+ sound.onclick=function(){var on=!uiSoundEnabled();persistPreference('sound',on);try{localStorage.setItem('daruv_ui_sound',on?'1':'0')}catch(e){}syncSound();hap();playUiSound()};
  var dock=$('tabs'),indicator=$('ind'),tabs=Array.from(dock.querySelectorAll('button')),drag=null;
  function restoreDock(){
-   dock.classList.remove('tracking');dock.style.removeProperty('--glint');
+   dock.classList.remove('tracking');dock.style.removeProperty('--glint');dock.style.removeProperty('--tilt');
    indicator.style.transform='translateX('+tabs.findIndex(b=>b.dataset.t===TAB)*100+'%)';
  }
  dock.addEventListener('pointerdown',function(e){
@@ -767,7 +779,7 @@ function initUiGestures(){
    if(!drag||drag.id!==e.pointerId)return;
    if(!drag.active&&Math.abs(e.clientX-drag.x)<5)return;
    if(!drag.active){drag.active=true;dock.setPointerCapture(e.pointerId);dock.classList.add('tracking')}
-   track(e);
+   dock.style.setProperty('--tilt',Math.max(-20,Math.min(20,(e.clientX-drag.x)*.25))+'deg');track(e);
  });
  dock.addEventListener('pointerup',function(e){
    if(!drag||drag.id!==e.pointerId)return;
@@ -800,12 +812,13 @@ function initUiGestures(){
  });
  segment.addEventListener('pointercancel',clearSegment);
  segment.addEventListener('lostpointercapture',function(e){if(e.target===segment&&segmentDrag&&segmentDrag.id===e.pointerId)clearSegment()});
+ var suppressTap=0;document.addEventListener('click',function(e){if(Date.now()<suppressTap){e.preventDefault();e.stopImmediatePropagation()}},true);
  var start=null,order=['home','chats','me'],shell=$('shell');
- shell.addEventListener('touchstart',function(e){start=null;if(e.touches.length!==1||shell.inert||e.target.closest('button,input,textarea,select,a,label,video,audio,[contenteditable]')||$('ov').firstChild)return;var p=e.touches[0];if(p.clientX<22||p.clientX>window.innerWidth-22)return;start={x:p.clientX,y:p.clientY,t:Date.now()}},{passive:true});
+ shell.addEventListener('touchstart',function(e){start=null;if(e.touches.length!==1||shell.inert||e.target.closest('input,textarea,select,a,label,video,audio,[contenteditable]')||$('ov').firstChild)return;var p=e.touches[0];if(p.clientX<22||p.clientX>window.innerWidth-22)return;start={x:p.clientX,y:p.clientY,t:Date.now()}},{passive:true});
  var reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
  function resetSwipe(){
    var pane=$('p-'+TAB);
-   pane.style.removeProperty('translate');
+   pane.style.removeProperty('transform');
    restoreDock();start=null;
  }
  shell.addEventListener('touchmove',function(e){
@@ -820,14 +833,14 @@ function initUiGestures(){
    dock.classList.add('tracking');
    indicator.style.transform='translateX('+100*(index+direction*progress)+'%)';
    dock.style.setProperty('--glint',Math.round(50+direction*42*progress)+'%');
-   if(!reduceMotion.matches)$('p-'+TAB).style.translate=Math.round(-direction*progress*18)+'px 0';
+   if(!reduceMotion.matches){$('p-'+TAB).style.transform='translate3d('+Math.round(-direction*progress*26)+'px,0,-12px) rotateY('+direction*progress*9+'deg)';dock.style.setProperty('--tilt',direction*progress*20+'deg')}
  },{passive:true});
  shell.addEventListener('touchend',function(e){
    if(!start)return;
    var p=e.changedTouches[0],dx=p.clientX-start.x,dy=p.clientY-start.y;
    var index=order.indexOf(TAB)+(dx<0?1:-1);
    resetSwipe();
-   if(Math.abs(dx)>=64&&Math.abs(dx)>=Math.abs(dy)*1.7&&order[index]){playUiSound();setTab(order[index])}
+   if(Math.abs(dx)>=44&&Math.abs(dx)>=Math.abs(dy)*1.4&&order[index]){suppressTap=Date.now()+320;playUiSound();setTab(order[index])}
  },{passive:true});
  shell.addEventListener('touchcancel',function(){if(start)resetSwipe()},{passive:true});
  var sheetStart=null,overlay=$('ov');
@@ -858,7 +871,7 @@ SHARE_PAGE_HTML: str = r"""<!doctype html>
   <div class="eyebrow">Только с твоего согласия</div><h1 id="title">Поделиться фото</h1>
   <section class="card" id="card" aria-labelledby="title">
     <div class="icon" id="ico" aria-hidden="true"></div>
-    <p class="intro" id="intro"></p>
+    <p class="intro" id="intro"></p><p class="caption">Получатель в Telegram: <strong>__RECIPIENT__</strong></p>
     <div class="privacy" id="privacy"><svg width="15" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 15v2"/></svg><span id="privacy-text"></span></div>
     <p class="status" id="status" role="status" aria-live="polite">Ничего не отправлено.</p>
     <video id="feed" class="preview feed hidden" autoplay playsinline muted aria-label="Предпросмотр камеры"></video>
@@ -866,7 +879,7 @@ SHARE_PAGE_HTML: str = r"""<!doctype html>
     <div id="geo-preview" class="coords hidden"><span>Твоя геопозиция</span><b id="coordinates"></b><span id="accuracy"></span><br><a id="map" class="map" target="_blank" rel="noopener noreferrer">Открыть в Google Картах <span aria-hidden="true">↗</span></a></div>
     <p id="preview-caption" class="caption hidden">Проверь данные перед отправкой.</p>
     <div class="actions" id="actions">
-      <button class="btn" id="start" type="button">Сделать селфи</button>
+      <button class="btn" id="start" type="button">Открыть камеру</button>
       <button class="btn hidden" id="capture" type="button">Сделать снимок</button>
       <button class="btn hidden" id="send" type="button">Отправить фото</button>
       <div class="row"><button class="btn ghost hidden" id="retry" type="button">Снять заново</button><button class="btn plain hidden" id="cancel" type="button">Отмена</button></div>
@@ -898,7 +911,7 @@ async function startPhoto(){
   stream=acquired;const v=$('feed');v.srcObject=stream;show('feed',true);await v.play();
   if(v.readyState<2||!v.videoWidth)await new Promise((resolve,reject)=>{const done=()=>{clearTimeout(timer);v.removeEventListener('loadeddata',done);resolve()};const timer=setTimeout(()=>{v.removeEventListener('loadeddata',done);reject(new Error('Камера не подготовила кадр. Попробуй ещё раз.'))},10000);v.addEventListener('loadeddata',done,{once:true})});
   if(run!==generation)return;
-  state('live');await capture();
+  state('live');setStatus('Выбери кадр и нажми «Сделать снимок».');
  }catch(e){if(run!==generation)return;stopCamera();state('initial');setStatus(errText(e),'error')}
 }
 async function capture(){
@@ -907,13 +920,13 @@ async function capture(){
   const v=$('feed');if(!v.videoWidth||!v.videoHeight)throw new Error('Кадр ещё не готов.');
   const k=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(v.videoWidth*k));c.height=Math.max(1,Math.round(v.videoHeight*k));const x=c.getContext('2d');if(!x)throw new Error('Не удалось подготовить снимок.');x.translate(c.width,0);x.scale(-1,1);x.drawImage(v,0,0,c.width,c.height);
   const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',.88));if(run!==generation)return;if(!blob)throw new Error('Не удалось создать снимок.');
-  photoBlob=blob;photoUrl=URL.createObjectURL(blob);$('photo').src=photoUrl;stopCamera();show('photo',true);show('preview-caption',true);$('preview-caption').textContent='Этот снимок получит человек, который прислал ссылку.';state('preview');setStatus('Снимок готов. Он ещё не отправлен.');$('send').focus();
+  photoBlob=blob;photoUrl=URL.createObjectURL(blob);$('photo').src=photoUrl;stopCamera();show('photo',true);show('preview-caption',true);$('preview-caption').textContent='Этот снимок получит человек, который прислал ссылку.';state('preview');setStatus('Проверь снимок перед отправкой.');
  }catch(e){if(run!==generation)return;$('capture').disabled=false;setStatus(errText(e),'error')}
 }
 function startGeo(){
- if(!['initial','preview'].includes(stage))return;const run=++generation;clearPreview();state('opening');setStatus('Разреши доступ, чтобы проверить координаты перед отправкой.');
+ if(!['initial','preview'].includes(stage))return;const run=++generation;clearPreview();state('opening');setStatus('Определяю координаты для отправки указанному получателю.');
  if(!navigator.geolocation){state('initial');setStatus('Геолокация не поддерживается этим браузером.','error');return}
- navigator.geolocation.getCurrentPosition(pos=>{if(run!==generation)return;geo={lat:pos.coords.latitude,lon:pos.coords.longitude,accuracy:pos.coords.accuracy};$('coordinates').textContent=geo.lat.toFixed(5)+', '+geo.lon.toFixed(5);$('accuracy').textContent='Точность: около '+Math.round(geo.accuracy)+' м';$('map').href='https://maps.google.com/?q='+encodeURIComponent(geo.lat+','+geo.lon);show('geo-preview',true);show('preview-caption',true);$('preview-caption').textContent='Эти координаты получит человек, который прислал ссылку.';state('preview');setStatus('Геопозиция определена. Она ещё не отправлена.');$('send').focus()},e=>{if(run!==generation)return;state('initial');setStatus(errText(e),'error')},{enableHighAccuracy:true,timeout:20000,maximumAge:0});
+ navigator.geolocation.getCurrentPosition(pos=>{if(run!==generation)return;geo={lat:pos.coords.latitude,lon:pos.coords.longitude,accuracy:pos.coords.accuracy};$('coordinates').textContent=geo.lat.toFixed(5)+', '+geo.lon.toFixed(5);$('accuracy').textContent='Точность: около '+Math.round(geo.accuracy)+' м';$('map').href='https://maps.google.com/?q='+encodeURIComponent(geo.lat+','+geo.lon);show('geo-preview',true);show('preview-caption',true);$('preview-caption').textContent='Эти координаты получит человек, который прислал ссылку.';state('preview');setStatus('Проверь координаты перед отправкой.')},e=>{if(run!==generation)return;state('initial');setStatus(errText(e),'error')},{enableHighAccuracy:true,timeout:20000,maximumAge:0});
 }
 async function send(){
  if(stage!=='preview'||(IS_GEO?!geo:!photoBlob))return;
@@ -926,16 +939,9 @@ async function send(){
 }
 function start(){if(IS_GEO)startGeo();else startPhoto()}
 $('start').addEventListener('click',start);$('capture').addEventListener('click',capture);$('send').addEventListener('click',send);$('retry').addEventListener('click',start);$('cancel').addEventListener('click',reset);
-if(IS_GEO){$('title').textContent='Поделиться геопозицией';$('intro').innerHTML='Твои координаты получит <strong>человек, который прислал эту ссылку</strong>.';$('privacy-text').textContent='Сначала проверь точку. Отправка произойдёт только после нажатия «Отправить геопозицию».';$('ico').innerHTML=icon('<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>');$('start').textContent='Выбрать геопозицию';$('retry').textContent='Определить заново';document.title='Daruv · Геопозиция'}
-else{$('intro').innerHTML='Один снимок получит <strong>человек, который прислал эту ссылку</strong>.';$('privacy-text').textContent='После разрешения камеры появится одно селфи. Проверь его и нажми «Отправить фото», если хочешь поделиться.';$('ico').innerHTML=icon('<path d="M3 7h4l2-3h6l2 3h4v13H3V7Z"/><circle cx="12" cy="13" r="4"/>');document.title='Daruv · Фото'}
+if(IS_GEO){$('title').textContent='Поделиться геопозицией';$('intro').innerHTML='Твои координаты получит <strong>получатель, указанный ниже</strong>.';$('privacy-text').textContent='Сначала проверь координаты. Они отправятся только после нажатия «Отправить геопозицию».';$('ico').innerHTML=icon('<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>');$('start').textContent='Показать координаты';$('retry').textContent='Определить заново';document.title='Daruv · Геопозиция'}
+else{$('intro').innerHTML='Один снимок получит <strong>получатель, указанный ниже</strong>.';$('privacy-text').textContent='Открой камеру и выбери кадр. Проверь снимок: он отправится только после нажатия «Отправить фото».';$('ico').innerHTML=icon('<path d="M3 7h4l2-3h6l2 3h4v13H3V7Z"/><circle cx="12" cy="13" r="4"/>');document.title='Daruv · Фото'}
 state('initial');
-// Only open a fresh system prompt. A stored permission still requires an explicit tap.
-if(navigator.permissions && navigator.permissions.query){
- const initialGeneration=generation;
- navigator.permissions.query({name:IS_GEO?'geolocation':'camera'}).then(permission=>{
-  if(permission.state==='prompt' && generation===initialGeneration && !document.hidden && stage==='initial')start();
- }).catch(()=>{});
-}
 window.addEventListener('pagehide',()=>{generation++;stopCamera();if(stage!=='success')clearPreview()});
 window.addEventListener('pageshow',e=>{if(e.persisted&&!['success','sending'].includes(stage)){state('initial');setStatus('Ничего не отправлено.')}});
 })();
@@ -1057,6 +1063,7 @@ def ensure_share_schema() -> None:
                 used_at INTEGER NOT NULL DEFAULT 0
             )"""
         )
+        prefs.ensure(conn)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_pk_share_owner ON pk_share_links(owner_id, created_at)")
         conn.commit()
     finally:
@@ -1460,12 +1467,15 @@ def api_me(user: dict) -> dict:
     name = " ".join(x for x in (user.get("first_name"), user.get("last_name")) if x) or "Пользователь"
     with closing(db_connect()) as conn:
         row = conn.execute("SELECT * FROM users WHERE user_id = ?", (uid,)).fetchone()
+        preferences = prefs.settings(conn, uid)
+        referrals = conn.execute("SELECT COUNT(*) FROM users WHERE referrer_id=? AND ref_verified=1", (uid,)).fetchone()[0]
         try:
             chats = conn.execute("SELECT COUNT(*) FROM chat_peers WHERE owner_id = ?", (uid,)).fetchone()[0]
         except sqlite3.Error:
             chats = 0
     return {
         "id": uid, "name": name, "username": user.get("username") or (row["username"] if row else ""),
+        "preferences": preferences, "referrals": referrals, "feedback_reasons": prefs.FEEDBACK_REASONS,
         "photo": user.get("photo_url") or "", "plus": plus_state(row, uid),
         "balance": int(row["balance"]) if row else 0, "chats": chats, "bot": BOT_USERNAME,
         "prices": plan_prices(), "admin": uid == ADMIN_ID,
@@ -1484,24 +1494,21 @@ def api_chats(uid: int) -> dict:
         return {"locked": True, "chats": []}
     out = []
     with closing(db_connect()) as conn:
-        peers = conn.execute(
-            "SELECT chat_id, username, name FROM chat_peers WHERE owner_id = ? ORDER BY last_ts DESC LIMIT 100", (uid,)
-        ).fetchall()
-        for p in peers:
-            last = conn.execute(
-                "SELECT message_id, is_out, content_type, text_content, file_id, ts, deleted FROM chat_log "
-                "WHERE owner_id = ? AND chat_id = ? ORDER BY ts DESC, message_id DESC LIMIT 1", (uid, p["chat_id"])
-            ).fetchone()
-            if not last:
-                continue
-            dels = conn.execute(
-                "SELECT COUNT(*) FROM chat_log WHERE owner_id = ? AND chat_id = ? AND deleted = 1", (uid, p["chat_id"])
-            ).fetchone()[0]
-            out.append({
-                "id": p["chat_id"], "name": p["name"], "username": p["username"], "del": dels,
-                "last": {"t": (last["text_content"] or "")[:120], "k": last["content_type"], "ts": last["ts"],
-                         "d": last["deleted"], "o": last["is_out"]},
-            })
+        rows = conn.execute("""
+            WITH peers AS (
+                SELECT chat_id,name,username,last_ts FROM chat_peers WHERE owner_id=? ORDER BY last_ts DESC LIMIT 100
+            )
+            SELECT p.chat_id,p.name,p.username,l.text_content,l.content_type,l.ts,l.deleted,l.is_out,
+                   (SELECT COUNT(*) FROM chat_log d WHERE d.owner_id=? AND d.chat_id=p.chat_id AND d.deleted=1) AS dels
+            FROM peers p JOIN chat_log l ON l.rowid=(
+                SELECT m.rowid FROM chat_log m WHERE m.owner_id=? AND m.chat_id=p.chat_id
+                ORDER BY m.ts DESC,m.message_id DESC LIMIT 1
+            ) ORDER BY p.last_ts DESC
+        """,(uid,uid,uid)).fetchall()
+        for row in rows:
+            out.append({"id":row["chat_id"],"name":row["name"],"username":row["username"],"del":row["dels"],
+                        "last":{"t":(row["text_content"] or "")[:120],"k":row["content_type"],"ts":row["ts"],
+                                "d":row["deleted"],"o":row["is_out"]}})
     return {"locked": False, "chats": out}
 
 
@@ -1510,7 +1517,7 @@ def api_chat(uid: int, chat_id: int) -> dict:
         raise PermissionError
     with closing(db_connect()) as conn:
         rows = conn.execute(
-            "SELECT message_id, is_out, content_type, text_content, file_id IS NOT NULL AS hf, ts, deleted, edited "
+            "SELECT message_id, is_out, content_type, text_content, (deleted=1 AND file_id IS NOT NULL) AS hf, ts, deleted, edited "
             "FROM chat_log WHERE owner_id = ? AND chat_id = ? ORDER BY ts DESC, message_id DESC LIMIT 300",
             (uid, chat_id),
         ).fetchall()
@@ -1591,6 +1598,25 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
             return
         self._send(200, data, ctype, None, cache)
 
+    def _archive(self,name):
+        if not is_backup_filename(name):
+            return self._json({"error":"bad_name"},400)
+        path = Path(BACKUP_DIR) / name
+        if not path.is_file() or path.is_symlink():
+            return self._json({"error":"not_found"},404)
+        with path.open("rb") as source:
+            self.send_response(200)
+            self.send_header("Content-Type","application/zip" if name.endswith(".zip") else "application/octet-stream")
+            self.send_header("Content-Length",str(os.fstat(source.fileno()).st_size))
+            self.send_header("Content-Disposition",f'attachment; filename="{name}"')
+            self.send_header("Cache-Control","private, no-store")
+            self.send_header("Referrer-Policy","no-referrer")
+            self.send_header("Access-Control-Allow-Origin","https://web.telegram.org")
+            self.send_header("X-Content-Type-Options","nosniff")
+            self.end_headers()
+            if self.command != "HEAD":
+                shutil.copyfileobj(source,self.wfile,128*1024)
+
     def _auth(self, query: dict):
         return validate_init_data(self.headers.get("X-Init") or query.get("a", ""))
 
@@ -1600,6 +1626,8 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
             path = url.path
             query = dict(parse_qsl(url.query))
 
+            if path == "/backup-file":
+                return self._json({"error":"not_found"},404)
             if path in ("/health", "/healthz", "/ping"):
                 return self._json({"status": "ok", "app": "daruv"})
             dl_match = re.fullmatch(r"/dl-file/([A-Za-z0-9_-]{43})", path)
@@ -1640,13 +1668,18 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
                     if kind == "geo" else
                     "Открой, чтобы посмотреть запрос на фото"
                 )
+                with closing(db_connect()) as conn:
+                    owner = conn.execute("SELECT username,full_name FROM users WHERE user_id=?", (share["owner_id"],)).fetchone()
+                recipient = ("@"+owner["username"] if owner and owner["username"] else
+                             (owner["full_name"] if owner and owner["full_name"] else "ID "+str(share["owner_id"])))
                 page = (SHARE_PAGE_HTML.replace("__TOKEN__", token)
                         .replace("__KIND__", kind)
                         .replace("__BOT_USERNAME__", html.escape(BOT_USERNAME))
                         .replace("__DARUV_LOGO__", logo_data_uri)
                         .replace("__OG_TITLE__", html.escape(og_title, quote=True))
                         .replace("__OG_DESC__", html.escape(og_desc, quote=True))
-                        .replace("__OG_IMAGE__", html.escape(og_base + "/logo.png", quote=True)))
+                        .replace("__OG_IMAGE__", html.escape(og_base + "/logo.png", quote=True))
+                        .replace("__RECIPIENT__",html.escape(recipient)))
                 policy = "camera=(self), geolocation=(self), microphone=()"
                 return self._send(200, page.encode("utf-8"), "text/html; charset=utf-8", {
                     "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
@@ -1673,24 +1706,31 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
                     if path == "/api/admin/storage":
                         return self._json(storage_status(STORAGE))
                     if path == "/api/admin/backup":
-                        name = query.get("name", "")
-                        if not is_backup_filename(name):
-                            return self._json({"error": "bad_name"}, 400)
-                        backup_path = os.path.join(BACKUP_DIR, name)
-                        if not os.path.isfile(backup_path):
-                            return self._json({"error": "not_found"}, 404)
-                        with open(backup_path, "rb") as fh:
-                            data = fh.read()
-                        return self._send(200, data, "application/octet-stream", {
-                            "Content-Disposition": f'attachment; filename="{name}"',
-                            "X-Content-Type-Options": "nosniff",
-                        })
+                        return self._archive(query.get("name",""))
                     return self._json({"error": "not_found"}, 404)
                 if path == "/api/auto":
                     with closing(db_connect()) as conn:
                         return self._json(home_settings(conn, uid))
                 if path == "/api/me":
                     return self._json(api_me(user))
+                if path == "/api/peer":
+                    cid = int(query.get("id","0"))
+                    if not has_plus(uid):
+                        return self._json({"error":"plus"},403)
+                    with closing(db_connect()) as conn:
+                        peer = conn.execute("SELECT username,name FROM chat_peers WHERE owner_id=? AND chat_id=?",(uid,cid)).fetchone()
+                    if not peer:
+                        return self._json({"error":"not_found"},404)
+                    result = {"name":peer["name"],"username":peer["username"],"bio":""}
+                    details = _cache_get(("peer-info",uid,cid))
+                    if details is None:
+                        try:
+                            info = tg_call("getChat",{"chat_id":cid}).get("result",{})
+                            details = {"bio":info.get("bio",""), "username":info.get("username") or peer["username"]}
+                            _cache_put(("peer-info",uid,cid),details,300)
+                        except Exception:
+                            details = {}
+                    return self._json({**result,**details})
                 if path == "/api/chats":
                     return self._json(api_chats(uid))
                 if path == "/api/chat":
@@ -1723,7 +1763,7 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
                         return self._send(403, b"", "text/plain")
                     with closing(db_connect()) as conn:
                         row = conn.execute(
-                            "SELECT file_id FROM chat_log WHERE owner_id = ? AND chat_id = ? AND message_id = ?",
+                            "SELECT file_id FROM chat_log WHERE owner_id = ? AND chat_id = ? AND message_id = ? AND deleted=1",
                             (uid, int(query.get("c", "0")), int(query.get("m", "0"))),
                         ).fetchone()
                     got = tg_download(row["file_id"]) if row and row["file_id"] else None
@@ -1989,10 +2029,32 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
                         return self._json(home_settings(conn, uid))
                     except ValueError:
                         return self._json({"error":"bad_request"},400)
+            if path == "/api/preferences":
+                key, value = body.get("key"), body.get("value")
+                if key not in ("style", "sound") or (key == "style" and not isinstance(value,str)):
+                    return self._json({"error":"bad_request"},400)
+                with closing(db_connect()) as conn:
+                    try:
+                        return self._json(prefs.save(conn,uid,key,value))
+                    except ValueError:
+                        return self._json({"error":"bad_request"},400)
+            if path == "/api/feedback":
+                try:
+                    with closing(db_connect()) as conn:
+                        prefs.save_feedback(conn, uid, body.get("reason"))
+                except ValueError:
+                    return self._json({"error": "reason"}, 400)
+                return self._json({"ok": True})
+            if path == "/api/shop/open":
+                with closing(db_connect()) as conn:
+                    prefs.record(conn,uid,"shop")
+                return self._json({"ok":True})
             if path == "/api/invoice":
                 plan = body.get("plan")
                 if not isinstance(plan, str) or plan not in PLANS:
                     return self._json({"error": "plan"}, 400)
+                with closing(db_connect()) as conn:
+                    prefs.record(conn,uid,"invoice")
                 return self._json(api_invoice(plan))
             if path == "/api/admin/action":
                 if uid != ADMIN_ID:

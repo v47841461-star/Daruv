@@ -40,6 +40,15 @@ class AutoModesTest(unittest.TestCase):
         self.assertTrue(a.auto_queue(self.db,1,2,"bc",2100,immediate=True))
         self.assertFalse(a.auto_queue(self.db,1,2,"bc",2101,immediate=True))
 
+    def test_retry_after_rejection_preserves_owner_cancellation_and_expiry(self):
+        a.auto_queue(self.db, 1, 2, "bc", 1000)
+        self.assertTrue(a.auto_claim(self.db, 1, 2, 1300))
+        a.auto_retry(self.db, 1, 2, 1300, 1320)
+        self.assertEqual(a.auto_due(self.db, 1319), [])
+        self.assertEqual(a.auto_due(self.db, 1320), [(1, 2, "bc", 1300)])
+        a.auto_owner_activity(self.db, 1, 2, 1320)
+        self.assertFalse(a.auto_claim(self.db, 1, 2, 1300))
+
     def test_disable_cancels_pending(self):
         a.save_auto_settings(self.db,1,dict(section="home",delayed=True,text="Later"))
         a.auto_queue(self.db,1,2,"bc",1000)

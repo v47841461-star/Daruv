@@ -60,7 +60,7 @@ class MiniAppStorageIntegrationTests(unittest.TestCase):
         initialize_bot_schema(self.paths)
         self.environment = mock.patch.dict(os.environ, {
             "DATA_DIR": self.temporary.name,
-            "BOT_TOKEN": "123456789:LOCAL_TEST_TOKEN_NEVER_USED_WITH_TELEGRAM",
+            "BOT_TOKEN": "daruv-synthetic-test-token",
             "PORT": "0",
         }, clear=True)
         self.environment.start()
@@ -130,6 +130,22 @@ class MiniAppStorageIntegrationTests(unittest.TestCase):
         self.assertEqual(status["custom_photos"], 1)
         self.assertFalse(status["needs_backup"])
         self.assertEqual(self.request("/api/admin/backup?name=../daruv.db", uid=self.app.ADMIN_ID)[0], 400)
+
+    def test_no_public_backup_download(self):
+        self.assertIn(self.request("/backup-file?name=example.zip")[0], (401, 403, 404))
+        self.assertIn(self.request("/api/admin/backup/ticket", uid=self.app.ADMIN_ID,
+                                   body={"name": "example.zip"})[0], (400, 404))
+
+    def test_settings_and_feedback_are_owner_scoped(self):
+        self.assertEqual(self.request("/api/preferences", uid=123, body={"key":"style","value":"funny"})[0], 200)
+        self.assertEqual(self.request("/api/me", uid=123)[1]["preferences"]["style"], "funny")
+        self.assertEqual(self.request("/api/me", uid=456)[1]["preferences"]["style"], "natural")
+        for reason in ("cost", "other_bot"):
+            self.assertEqual(self.request("/api/feedback", uid=123, body={"reason":reason})[0], 200)
+        self.assertEqual(self.request("/api/feedback", uid=123, body={"reason":"anything"})[0], 400)
+        with self.app.db_connect() as conn:
+            self.assertEqual([tuple(r) for r in conn.execute("SELECT * FROM daruv_feedback")], [(123,"other_bot")])
+        conn.close()
 
     def test_text_replies_are_free_and_owner_scoped(self):
         self.assertEqual(self.request("/api/auto")[0], 401)

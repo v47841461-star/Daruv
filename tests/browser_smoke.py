@@ -54,6 +54,14 @@ def run():
             return request_route.fulfill(body=markup, content_type="text/html")
         if path == "/api/me":
             data = me
+        elif path in ("/api/shop/open", "/api/feedback"):
+            data = {"ok": True}
+        elif path == "/api/preferences":
+            field = request.post_data_json
+            data = me.setdefault("preferences", {"style": "natural", "sound": False})
+            data[field["key"]] = field["value"]
+        elif path == "/api/peer":
+            data = {**chats[0], "bio": "Тест профиля"}
         elif path == "/api/auto":
             data = {"afk": False, "mode": {"text": "", "delayed": False}}
         elif path == "/api/chats":

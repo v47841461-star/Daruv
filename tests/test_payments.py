@@ -18,6 +18,8 @@ import daruv_storage as storage
 
 ROOT = Path(__file__).resolve().parents[1]
 TREE = ast.parse((ROOT / "bot.py").read_text())
+import daruv_preferences as prefs
+
 NOW = 1_800_000_000
 
 
@@ -34,7 +36,7 @@ def load_payment_code(paths):
             selected.append(item)
     module = ast.Module(body=[ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0), *selected], type_ignores=[])
     namespace = {
-        "STORAGE": paths, "ALLOW_NEW_DATABASE": True,
+        "prefs":prefs, "STORAGE": paths, "ALLOW_NEW_DATABASE": True,
         "connect_database": storage.connect_database, "mark_database_ready": storage.mark_database_ready,
         "time": SimpleNamespace(time=lambda: NOW), "sqlite3": sqlite3,
         "ADMIN_ID": 8716189150, "logger": logging.getLogger("payment-test"), "html": html,
@@ -58,6 +60,7 @@ class PaymentsTests(unittest.TestCase):
         self.ns = load_payment_code(self.paths)
         self.db = self.ns["Database"]()
         self.addCleanup(self.db.conn.close)
+        prefs.ensure(self.db.conn)
         self.ns["db"] = self.db
         self.db.upsert_user(10, "buyer", "Example Buyer")
         self.db.upsert_user(20, "referrer", "Example Referrer")
@@ -94,8 +97,8 @@ class PaymentsTests(unittest.TestCase):
         self.assertTrue(again["duplicate"])
         self.assertEqual(self.db.get_user(10)["plus_until"], NOW + 30 * 86400)
         self.assertEqual(self.db.get_user(10)["stars_spent"], 50)
-        self.assertEqual(self.db.get_user(20)["balance"], 15)
-        self.assertEqual(self.db.get_user(20)["ref_earned"], 15)
+        self.assertEqual(self.db.get_user(20)["balance"], 0)
+        self.assertEqual(self.db.get_user(20)["ref_earned"], 0)
         self.assertEqual(self.count_receipts(), 1)
 
     def test_charge_identity_conflict_cannot_credit_another_user_or_product(self):
@@ -112,7 +115,7 @@ class PaymentsTests(unittest.TestCase):
             self.db.apply_stars_payment(**self.receipt(charge_id=charge, payload="daruv_topup:100", amount=100))
         self.assertEqual(self.db.get_user(10)["balance"], 200)
         self.assertEqual(self.db.get_user(10)["stars_spent"], 0)
-        self.assertEqual(self.db.get_user(20)["balance"], 60)
+        self.assertEqual(self.db.get_user(20)["balance"], 0)
         self.assertEqual(self.count_receipts(), 2)
 
     def test_invalid_receipts_do_not_create_users_or_change_balances(self):
@@ -141,7 +144,7 @@ class PaymentsTests(unittest.TestCase):
         self.db.conn.execute("DROP TRIGGER reject_test_receipt")
         self.db.conn.commit()
         self.assertTrue(self.db.apply_stars_payment(**self.receipt())["applied"])
-        self.assertEqual(self.db.get_user(20)["balance"], 15)
+        self.assertEqual(self.db.get_user(20)["balance"], 0)
 
     def test_commit_failure_rolls_back_topup_and_can_be_retried(self):
         original = self.ns["connect_database"]
@@ -158,7 +161,7 @@ class PaymentsTests(unittest.TestCase):
         self.assertEqual(self.count_receipts(), 0)
         self.db.apply_stars_payment(**receipt)
         self.assertEqual(self.db.get_user(10)["balance"], 100)
-        self.assertEqual(self.db.get_user(20)["balance"], 30)
+        self.assertEqual(self.db.get_user(20)["balance"], 0)
 
     def test_active_plan_extends_from_expiry_and_forever_remains_forever(self):
         self.db.conn.execute("UPDATE users SET plus_until=? WHERE user_id=10", (NOW + 1000,))
@@ -169,6 +172,24 @@ class PaymentsTests(unittest.TestCase):
         self.db.apply_stars_payment(**self.receipt(charge_id="later-7d", payload="daruv_plus:7d", amount=20))
         self.assertEqual(self.db.get_user(10)["plus_until"], -1)
         self.assertEqual(self.db.get_user(10)["stars_spent"], 240)
+
+    def test_connection_awards_only_direct_inviter_once(self):
+        for uid in (30,40):
+            self.db.upsert_user(uid)
+        self.assertFalse(self.db.set_referrer_if_new(30,30))
+        self.assertTrue(self.db.set_referrer_if_new(30,20))
+        self.assertIsNone(self.db.verify_referral_if_pending(30))
+        self.db.set_connection(30,"a",True)
+        self.assertEqual(self.db.verify_referral_if_pending(30),20)
+        self.assertEqual(self.db.get_user(20)["plus_until"],NOW+86400)
+        self.db.set_connection(30,None,False)
+        self.db.set_connection(30,"b",True)
+        self.assertIsNone(self.db.verify_referral_if_pending(30))
+        self.assertTrue(self.db.set_referrer_if_new(40,30))
+        self.db.set_connection(40,"c",True)
+        self.assertEqual(self.db.verify_referral_if_pending(40),30)
+        self.assertEqual(self.db.get_user(30)["plus_until"],NOW+86400)
+        self.assertEqual(self.db.get_user(20)["plus_until"],NOW+86400)
 
     def test_verified_non_self_referral_only(self):
         self.db.conn.execute("UPDATE users SET ref_verified=0 WHERE user_id=10")
@@ -194,7 +215,7 @@ class PaymentsTests(unittest.TestCase):
             futures = [pool.submit(apply) for _ in range(2)]
             results = [future.result(timeout=5) for future in futures]
         self.assertEqual(sum(r["applied"] for r in results), 1)
-        self.assertEqual(self.db.get_user(20)["balance"], 15)
+        self.assertEqual(self.db.get_user(20)["balance"], 0)
 
     def test_checkout_validates_current_price_and_receipt_honors_approved_price(self):
         query = SimpleNamespace(invoice_payload="daruv_plus:30d", currency="XTR", total_amount=50, answer=AsyncMock())
@@ -219,16 +240,16 @@ class PaymentsTests(unittest.TestCase):
         def after_commit(**_kwargs):
             with sqlite3.connect(self.paths.db_path) as conn:
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM star_payments").fetchone()[0], 1)
-                self.assertEqual(conn.execute("SELECT balance FROM users WHERE user_id=20").fetchone()[0], 15)
+                self.assertEqual(conn.execute("SELECT balance FROM users WHERE user_id=20").fetchone()[0], 0)
             raise RuntimeError("simulated Telegram notification failure")
         self.ns["notify_admin_purchase"].side_effect = after_commit
         with self.assertRaises(RuntimeError):
             asyncio.run(self.ns["on_successful_payment"](message, self.bot))
         asyncio.run(self.ns["on_successful_payment"](message, self.bot))
         self.assertEqual(self.db.get_user(10)["stars_spent"], 50)
-        self.assertEqual(self.db.get_user(20)["balance"], 15)
+        self.assertEqual(self.db.get_user(20)["balance"], 0)
         self.assertEqual(self.ns["notify_admin_purchase"].await_count, 1)
-        self.assertEqual(self.bot.send_message.await_count, 1)
+        self.assertEqual(self.bot.send_message.await_count, 0)
 
     def test_balance_purchase_is_atomic_and_repeated_callback_is_idempotent(self):
         self.db.add_balance(10, 100)

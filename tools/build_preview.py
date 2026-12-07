@@ -25,7 +25,7 @@ ADAPTER = r"""
 (function(){
 'use strict';
 const logo=__LOGO__, now=Math.floor(Date.now()/1000), day=86400;
-const me={id:1001,name:'Алекс · демо',username:'daruv_demo',photo:logo,
+const me={id:1001,bot:'daruv_bot',feedback_reasons:{settings:'Не нашёл настройки',value:'Не понял, зачем Plus',other:'Другая причина'},preferences:{style:'natural',sound:false},name:'Алекс · демо',username:'daruv_demo',photo:logo,
  plus:{state:'active',days:24,until:now+24*day},balance:120,chats:3,admin:true,music:null,
  prices:{unlimited:349,'30d':149,'7d':49}};
 const users=[{id:1001,name:me.name,username:me.username,plus:me.plus,balance:120,spent:149},
@@ -46,6 +46,9 @@ function stats(){return {users:users.length,connected:3,plus:users.filter(u=>u.p
 window.fetch=function(input,options){
  const url=new URL(typeof input==='string'?input:input.url,'https://offline-preview.invalid'),path=url.pathname;
  let body={};try{body=JSON.parse(options&&options.body||'{}')}catch(e){}
+ if(path==='/api/shop/open'||path==='/api/feedback')return response({ok:true});
+ if(path==='/api/preferences'){me.preferences={style:'natural',sound:false,...me.preferences,[body.key]:body.value};return response(me.preferences)}
+ if(path==='/api/peer'){const c=chats.find(c=>String(c.id)===url.searchParams.get('id'));return response(c?{...c,bio:'Демонстрационный профиль Daruv'}:{},c?200:404)}
  if(path==='/api/me')return response(me);
  if(path==='/api/auto'){
   if(body.section==='home')auto.mode={text:body.text,delayed:!!body.text.trim()};
