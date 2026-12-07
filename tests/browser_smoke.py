@@ -30,6 +30,7 @@ def run():
     now = int(time.time())
     me = {
         "id": 8716189150, "name": "Демо профиль", "username": "daruv_demo", "photo": "",
+        "connected": True, "referrals": 2,
         "plus": {"state": "active", "days": 14, "until": now + 14 * 86400},
         "balance": 240, "chats": 2, "bot": "daruv_bot", "admin": True,
         "prices": {"7d": 99, "30d": 249, "unlimited": 799}, "music": None,
@@ -156,6 +157,11 @@ def run():
 
         page.locator('#tabs [data-t="me"]').click()
         page.locator("[data-pay]").first.wait_for()
+        page.get_by_text("Daruv подключён", exact=True).wait_for()
+        assert page.locator(".profile-friend-count").inner_text() == "2"
+        for width in (320,390):
+            page.set_viewport_size({"width":width,"height":844})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.screenshot(path=str(OUTPUT / "profile-mobile.png"), full_page=False)
         page.locator("[data-pay]").first.click()
         page.locator("[data-buy]").first.wait_for()
@@ -180,6 +186,16 @@ def run():
         page.screenshot(path=str(OUTPUT / "admin-mobile.png"), full_page=True)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Admin horizontal overflow"
         page.locator("#aback").click()
+
+        page.locator('#home-style-open').click()
+        assert page.locator('#style-input, #style-copy').count() == 0
+        page.locator('[data-style-choice="funny"]').click()
+        page.locator('[data-style-choice="funny"][aria-pressed="true"]').wait_for()
+        assert me["preferences"]["outgoing_style"] == "funny"
+        page.locator('#style-reset').click()
+        page.locator('[data-style-choice="natural"][aria-pressed="true"]').wait_for()
+        assert me["preferences"]["outgoing_style"] == "natural"
+        page.keyboard.press("Escape")
 
         me["plus"] = {"state": "none"}  # Check the free-account CTA after the paid checks.
         page.locator('#tabs [data-t="home"]').click()

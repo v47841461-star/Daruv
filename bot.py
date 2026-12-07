@@ -347,7 +347,6 @@ class SupportStates(StatesGroup):
 
 class PreferenceStates(StatesGroup):
     reply = State()
-    style_text = State()
 
 
 class TopUpStates(StatesGroup):
@@ -3496,13 +3495,13 @@ async def native_preferences(callback: CallbackQuery,state: FSMContext) -> None:
         daruv_ai.save_auto_settings(db.conn,uid,{"section":"home","text":"","delayed":False,"delay_minutes":5})
         text="Автоответчик выключен.";rows=[[back]]
     elif action=="styles":
-        text="<b>Стиль сообщения</b>\nВыбери стиль и пришли фразу."
-        buttons=[styled_btn(("✓ " if k==cfg["style"] else "")+v[1]+" "+v[0],callback_data="prefs:style_"+k) for k,v in prefs.STYLES.items()]
+        text="<b>Стиль сообщения</b>\nВыбранный стиль применяется к твоим обычным исходящим сообщениям в подключённых чатах."
+        buttons=[styled_btn(("✓ " if k==cfg["outgoing_style"] else "")+v[1]+" "+v[0],callback_data="prefs:apply_"+k) for k,v in prefs.STYLES.items()]
         rows=[buttons[i:i+2] for i in range(0,len(buttons),2)]+[[back]]
-    elif action.startswith("style_") and action[6:] in prefs.STYLES:
-        key=action[6:];prefs.save(db.conn,uid,"style",key)
-        await state.set_state(PreferenceStates.style_text)
-        text=prefs.STYLES[key][0]+" · пришли фразу для оформления.";rows=[[back]]
+    elif action.startswith("apply_") and action[6:] in prefs.STYLES:
+        key=action[6:];prefs.save(db.conn,uid,"outgoing_style",key)
+        text=("Стиль выключен." if key=="natural" else prefs.STYLES[key][0]+" · включён для твоих исходящих.")
+        rows=[[styled_btn("Выбрать другой стиль",callback_data="prefs:styles"),back]]
     else:
         if action=="sound":
             cfg=prefs.save(db.conn,uid,"sound",not cfg["sound"])
@@ -3523,12 +3522,6 @@ async def native_reply_text(message: Message,state: FSMContext) -> None:
     daruv_ai.save_auto_settings(db.conn,message.from_user.id,{"section":"home","text":text,"delayed":True,"delay_minutes":5})
     await state.clear()
     await message.answer("Автоответ сохранён. Он сработает через 5 минут без ответа.",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[styled_btn("Настройки",callback_data="prefs:home")]]))
-
-
-@router.message(PreferenceStates.style_text, F.chat.type=="private", F.text)
-async def native_style_text(message: Message,state: FSMContext) -> None:
-    style=prefs.settings(db.conn,message.from_user.id)["style"]
-    await message.answer(html.escape(prefs.stylize(message.text[:2000],style)),reply_markup=InlineKeyboardMarkup(inline_keyboard=[[styled_btn("Выбрать стиль",callback_data="prefs:styles"),styled_btn("Готово",callback_data="prefs:home")]]))
 
 
 @router.callback_query(F.data.startswith("history:"))
@@ -6707,6 +6700,36 @@ async def _discard_mute_notice(bot: Bot, bc_id: str, message_id: Optional[int]) 
         pass  # An ambiguous result must not trigger another send or deletion loop.
 
 
+async def apply_outgoing_message_style(bot: Bot, message: Message, owner_id: int) -> Message:
+    """Edit only new, plain messages authored by the opting-in account."""
+    sender = message.from_user
+    text = message.text
+    connection = message.business_connection_id
+    if (not text or not connection or not sender or sender.id != owner_id or sender.is_bot
+            or message.chat.type != "private" or message.chat.id == owner_id
+            or message.sender_business_bot or message.entities or message.forward_origin
+            or message.via_bot or message.reply_markup or message.has_protected_content
+            or text.lstrip().startswith((".", "/", "!"))):
+        return message
+    # Delayed/replayed updates should not change old conversations.
+    if time.time() - message.date.timestamp() > 20:
+        return message
+    key = prefs.outgoing_style(db.conn, owner_id)
+    if key == "natural":
+        return message
+    styled = prefs.stylize(text, key)
+    if not styled or styled == text or len(styled.encode("utf-16-le")) // 2 > 4096:
+        return message
+    try:
+        edited = await bot.edit_message_text(
+            business_connection_id=connection, chat_id=message.chat.id,
+            message_id=message.message_id, text=styled, parse_mode=None,
+        )
+    except (TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter, TelegramServerError):
+        return message  # Keep the original; don't send a duplicate or retry.
+    return edited if isinstance(edited, Message) else message.model_copy(update={"text": styled})
+
+
 @router.business_message()
 async def on_business_message(message: Message, bot: Bot) -> None:
     bc_id = message.business_connection_id
@@ -6785,6 +6808,8 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     raw_text = normalize_dot_command((message.text or "").strip())
 
     if not raw_text.startswith("."):
+        with suppress(Exception):
+            message = await apply_outgoing_message_style(bot, message, owner_id)
         with suppress(Exception):
             _lt, _lc, _lf = extract_message_payload(message)
             db.log_chat_message(owner_id, chat_id, message.message_id, 1, _lt, _lc, None)

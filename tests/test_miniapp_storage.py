@@ -173,6 +173,16 @@ class MiniAppStorageIntegrationTests(unittest.TestCase):
             self.assertEqual([tuple(r) for r in conn.execute("SELECT * FROM daruv_feedback")], [(123,"other_bot")])
         conn.close()
 
+    def test_outgoing_style_requires_its_own_opt_in(self):
+        path = "/api/preferences"
+        self.assertEqual(self.request(path, uid=123, body={"key":"style","value":"funny"})[0], 200)
+        self.assertEqual(self.request("/api/me", uid=123)[1]["preferences"]["outgoing_style"], "natural")
+        self.assertEqual(self.request(path, body={"key":"outgoing_style","value":"funny"})[0], 401)
+        self.assertEqual(self.request(path, uid=123, body={"key":"outgoing_style","value":[]})[0], 400)
+        self.assertEqual(self.request(path, uid=123, body={"key":"outgoing_style","value":"funny"})[1]["outgoing_style"], "funny")
+        self.assertEqual(self.request("/api/me", uid=456)[1]["preferences"]["outgoing_style"], "natural")
+        self.assertEqual(self.request(path, uid=123, body={"key":"outgoing_style","value":"natural"})[1]["outgoing_style"], "natural")
+
     def test_text_replies_are_free_and_owner_scoped(self):
         self.assertEqual(self.request("/api/auto")[0], 401)
         code, result = self.request("/api/auto", uid=456, body={"section":"home", "text":"Скоро вернусь"})

@@ -291,12 +291,6 @@ html,body{background:#111418;min-height:100%;overscroll-behavior-x:none}
 .ai-details summary:focus-visible{outline:2px solid #ee88b2;outline-offset:3px}
 .style-sheet-title{display:flex;gap:8px;align-items:center;margin-bottom:8px}.style-sheet-title h3{flex:1;margin:0;text-align:left}.sheet-done{border-radius:999px;min-height:42px;padding:0 12px;font-size:13px;font-weight:650}.style-close{width:42px;padding:0;font-size:23px}
 .style-heading-note{font-size:12px;color:var(--t2);line-height:1.45;margin:0 0 13px}
-.style-source{padding:13px;border-radius:26px;background:#11141855;border:1px solid #d4d8dc26}
-.style-source label{display:block;color:var(--t2);font-size:12px;margin:0 0 7px}
-.style-source textarea{width:100%;min-height:64px;height:64px;resize:vertical;font:inherit;font-size:16px;background:#11141880;border:1px solid #d4d8dc30;border-radius:20px;padding:10px 12px;color:var(--t)}
-.style-source-actions{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:9px}
-.style-source-actions .btn{min-height:38px;padding:8px 12px;font-size:12px}
-.style-current{font-size:12px;color:var(--t2);min-width:0}.style-current strong{display:block;color:var(--pink2);font-size:13px}
 .style-result{margin:8px 0 0;padding:10px 12px;border-radius:16px;background:#11141880;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow:auto}
 .style-result[hidden]{display:none}
 .style-choices{display:flex;flex-direction:column;gap:8px;margin:13px 0 0}
@@ -343,6 +337,24 @@ html,body{background:#111418;min-height:100%;overscroll-behavior-x:none}
 .tabs.tracking .ind:before{opacity:1}.tabs.tracking .ind{scale:1.025 1.035}
 @media(prefers-reduced-motion:reduce){.tabs.tracking .ind{scale:1}}
 
+.profile-identity{display:flex;align-items:center;text-align:left;gap:14px;padding:15px 16px;border-radius:26px}
+.profile-identity .av{width:52px;height:52px;font-size:23px;margin:0;flex:none;box-shadow:0 0 0 1px #fff3}
+.profile-account{min-width:0;flex:1}
+.profile-account h2{font-size:19px;line-height:1.2}
+.profile-account .nk{font-size:12px;margin:3px 0 0}
+.profile-connection{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-size:11px;color:var(--t2)}
+.profile-connection::before{content:"";width:6px;height:6px;border-radius:50%;background:#a6adb7;flex:none}
+.profile-connection.is-connected::before{background:#87d8b5}
+.profile-plus{padding:14px 16px;margin-top:12px}.profile-plus .big2{font-size:25px;margin-top:7px}.profile-plus .mut{line-height:1.35}
+.profile-plus .mut+.btn{margin-top:12px}
+.profile-numbers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:24px;padding:11px 6px;margin-top:12px}
+.profile-number{padding:2px 11px;min-width:0}.profile-number+.profile-number{border-left:1px solid var(--line)}
+.profile-number span{display:block;color:var(--t2);font-size:11px}.profile-number b{font-size:17px}
+.profile-invite.quick-row{border:1px solid var(--line);border-radius:24px;padding:11px 14px;min-height:55px;text-align:left;background:#272e36}
+.profile-invite .quick-text{flex:1}.profile-invite .quick-text b{font-size:15px}
+.profile-invite .quick-text small{line-height:1.35}
+.profile-friend-count{font:600 13px var(--m);color:var(--t2);white-space:nowrap;align-self:center}
+.profile-section-title{margin:4px 4px 0;color:var(--t2);font-size:13px;font-weight:600}
 .profile-tools{display:grid;gap:10px;background:none;border:0;box-shadow:none;padding:0;overflow:visible}
 .profile-tools .quick-row{border:1px solid var(--line);border-radius:26px;background:linear-gradient(145deg,#343a40,#22272c);min-height:62px;padding:10px 16px}
 #peer-open{border:0;background:transparent;color:inherit;padding:0;border-radius:50%;cursor:pointer}
@@ -364,7 +376,7 @@ html,body{background:#111418;min-height:100%;overscroll-behavior-x:none}
     <div id="list"></div>
   </section>
   <section id="p-chats" class="hidden" aria-labelledby="chats-title"><h1 id="chats-title">Чаты</h1><p class="sub">Сохранённая переписка подключённых чатов</p><div id="chats"></div></section>
-  <section id="p-me" class="hidden" aria-label="Профиль"><div id="me"></div><section class="glass home-more profile-tools" aria-label="Настройки"><button class="quick-row" id="home-style-open" data-style-open="1"><span class="quick-icon" data-icon="type" aria-hidden="true"></span><span class="quick-text"><b>Стиль сообщения</b><small id="home-style-label">Выбрать стиль без ИИ</small></span><span class="quick-chevron" data-icon="next" aria-hidden="true"></span></button><button class="quick-row" id="ui-sound" type="button" aria-pressed="false"><span class="quick-icon" data-icon="music" aria-hidden="true"></span><span class="quick-text"><b>Звуки интерфейса</b><small id="ui-sound-label">Выключены</small></span><span class="quick-chevron" aria-hidden="true">♪</span></button></section></section>
+  <section id="p-me" class="hidden" aria-label="Профиль"><div id="me"></div><section class="glass home-more profile-tools" aria-labelledby="profile-settings"><h2 class="profile-section-title" id="profile-settings">Настройки</h2><button class="quick-row" id="home-style-open" data-style-open="1"><span class="quick-icon" data-icon="type" aria-hidden="true"></span><span class="quick-text"><b>Стиль сообщения</b><small id="home-style-label">Выбрать стиль без ИИ</small></span><span class="quick-chevron" data-icon="next" aria-hidden="true"></span></button><button class="quick-row" id="ui-sound" type="button" aria-pressed="false"><span class="quick-icon" data-icon="music" aria-hidden="true"></span><span class="quick-text"><b>Звуки интерфейса</b><small id="ui-sound-label">Выключены</small></span><span class="quick-chevron" aria-hidden="true">♪</span></button></section></section>
 </main>
 <nav class="tabs glass" id="tabs" aria-label="Основные разделы"><div class="ind" id="ind" aria-hidden="true"></div>
   <button data-t="home" class="on" aria-current="page"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg>Главная</button>
@@ -589,10 +601,20 @@ function renderMe(){
   if(p.state==='forever'){pill='<span class="pill pk">✦ Навсегда</span>';big='Твой безлимит';mut='Подписка не заканчивается';pc=100;btn=''}
   else if(p.state==='active'){pill='<span class="pill on">Активна</span>';big='Ещё '+(p.until*1000-Date.now()<86400000?Math.max(1,Math.ceil((p.until*1000-Date.now())/60000))+' мин':daysText(p.days));mut='до '+new Date(p.until*1000).toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'});pc=Math.max(4,Math.min(100,p.days/30*100));btn='Продлить Plus'}
   else{pill='<span class="pill">Не активна</span>';big='Plus выключен';mut='Открой удалёнки, чаты и все команды';btn='Купить Daruv Plus'}
-  $('me').innerHTML='<div class="pf glass">'+avatar(nm,d.id,d.photo)+'<h2>'+esc(nm)+'</h2><div class="nk">'+(d.username?'@'+esc(d.username):'ID '+esc(d.id))+'</div></div>'+
-  (d.offline?'<div class="notice">Не удалось обновить профиль и подписку. Попробуй ещё раз.</div><button class="btn ghost w" data-reload-me="1">Обновить профиль</button>':'<div class="sb glass"><div class="sbt"><b style="font-size:17px">Daruv Plus</b>'+pill+'</div><div class="big2">'+big+'</div><div class="mut">'+mut+'</div><div class="bar" aria-hidden="true"><i style="width:'+pc+'%"></i></div>'+(btn?'<button class="btn w" data-pay="1">'+btn+'</button>':'')+'</div><div class="stats"><div class="stat glass"><span class="mut">Баланс</span><b>'+(d.balance||0)+' ★</b></div><div class="stat glass"><span class="mut">Сохранено чатов</span><b>'+(d.chats||0)+'</b></div></div>')+
-  '<div class="profile-actions">'+(!d.offline&&d.bot?'<button class="btn ghost w" data-invite="1">Пригласить друга · +1 день Plus</button>':'')+
-  (d.admin?'<button class="btn white w" data-admin="1">'+icon('shield',18)+'Админ-панель</button>':'')+'</div>';
+  var account='<div class="pf glass profile-identity">'+avatar(nm,d.id,d.photo)+'<div class="profile-account"><h2>'+esc(nm)+'</h2><div class="nk">'+(d.username?'@'+esc(d.username):'ID '+esc(d.id))+'</div>'+
+    (!d.offline?'<span class="profile-connection'+(d.connected?' is-connected':'')+'">'+(d.connected?'Daruv подключён':'Daruv не подключён')+'</span>':'')+'</div></div>';
+  if(d.offline){
+    $('me').innerHTML=account+'<div class="notice">Не удалось обновить профиль и подписку.</div><button class="btn ghost w" data-reload-me="1">Обновить профиль</button>';
+    return;
+  }
+  $('me').innerHTML=account+
+    '<div class="sb glass profile-plus"><div class="sbt"><b>Daruv Plus</b>'+pill+'</div><div class="big2">'+big+'</div><div class="mut">'+mut+'</div>'+
+    (p.state==='active'?'<div class="bar" aria-hidden="true"><i style="width:'+pc+'%"></i></div>':'')+
+    (btn?'<button class="btn w" data-pay="1">'+btn+'</button>':'')+'</div>'+
+    '<div class="glass profile-numbers"><div class="profile-number"><span>Баланс</span><b>'+esc(d.balance||0)+' ★</b></div><div class="profile-number"><span>Сохранено чатов</span><b>'+esc(d.chats||0)+'</b></div></div>'+
+    '<div class="profile-actions">'+
+    (d.bot?'<button type="button" class="quick-row profile-invite" data-invite="1"><span class="quick-text"><b>Пригласить друга</b><small>+1 день Plus, когда друг подключит Daruv</small></span><span class="profile-friend-count" aria-label="Подключились: '+esc(d.referrals||0)+'">'+esc(d.referrals||0)+'</span>'+icon('next',16)+'</button>':'')+
+    (d.admin?'<button class="btn white w" data-admin="1">'+icon('shield',18)+'Админ-панель</button>':'')+'</div>';
 }
 var PAYING=false;
 function showPlans(){var p=ME&&ME.prices;if(!p){api('/api/me').then(function(d){ME=d;showPlans()}).catch(function(){toast('Открой приложение через Telegram')});return}if(INIT)post('/api/shop/open',{}).catch(()=>{});var save=Math.round((1-(p['30d']/30)/(p['7d']/7))*100);function row(k,t,s,hit){return '<button class="plan glass'+(hit?' hit':'')+'" data-buy="'+k+'"><span><b>'+t+'</b><span class="mut">'+s+'</span></span><span class="pr">'+esc(p[k])+' ★</span></button>'}sheet('<h3>Daruv Plus</h3><div class="mut">Выбери удобный срок.<br>Оплата звёздами Telegram.</div><div class="plan-stack">'+row('unlimited','Безлимит навсегда','Один платёж. Все возможности Plus.',1)+row('30d','30 дней',save>0?'На '+save+'% выгоднее за день, чем 7 дней':'Plus на месяц')+row('7d','7 дней','Познакомиться с Plus')+'</div><div class="plan-actions"><button class="btn w ghost" data-feedback-open>Что помешало выбрать Plus?</button><button class="btn w ghost" data-close="1">Вернуться</button></div>')}
@@ -619,9 +641,7 @@ function messageStyle(raw,key){
 }
 function messageStyleChoices(){var c=messageStyleCatalog(),r={};Object.keys(c).forEach(function(k){r[k]=c[k][0]});return r}
 function savedMessageStyle(){
- if(ME&&ME.preferences)return ME.preferences.style||'natural';
- var key='natural';try{key=localStorage.getItem('daruv_message_style')||'natural'}catch(e){}
- var old={soft:'gentle',casual:'lazy',formal:'smart',bright:'beautiful',minimal:'cold'};key=old[key]||key;
+ var key=ME&&ME.preferences&&ME.preferences.outgoing_style;
  return messageStyleChoices()[key]?key:'natural';
 }
 function syncStyleLabel(){var el=$('home-style-label');if(el)el.textContent=messageStyleChoices()[savedMessageStyle()]+' · без ИИ'}
@@ -632,19 +652,27 @@ function styleRow(k,style,source){
 }
 function openMessageStyle(){
  var choices=messageStyleCatalog(),style=savedMessageStyle(),example='Привет! Я сейчас немного занят, отвечу позже.';
- sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button type="button" class="sheet-done style-reset" id="style-reset"'+(style==='natural'?' disabled':'')+'>Убрать</button><button type="button" class="sheet-done style-close" data-close="1" aria-label="Закрыть">×</button></div><p class="style-heading-note">Выбери по примеру или введи свой текст. Обработка без ИИ.</p><div class="style-source"><label for="style-input">Твоё сообщение</label><textarea id="style-input" maxlength="2000" rows="3" placeholder="'+esc(example)+'"></textarea><div class="style-source-actions"><span class="style-current">Сейчас выбран<strong id="style-current">'+esc(choices[style][0])+'</strong></span><button type="button" class="btn ghost" id="style-copy" disabled>'+icon('copy',15)+' Копировать</button></div></div><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return styleRow(k,style,example)}).join('')+'</div>');
+ sheet('<div class="style-sheet-title"><h3>Стиль сообщения</h3><button type="button" class="sheet-done style-reset" id="style-reset"'+(style==='natural'?' disabled':'')+'>Убрать</button><button type="button" class="sheet-done style-close" data-close="1" aria-label="Закрыть">×</button></div><p class="style-heading-note">Стиль меняет твои обычные исходящие сообщения в чатах, подключённых к Daruv. Без ИИ.</p><div class="style-choices" id="style-choices">'+Object.keys(choices).map(function(k){return styleRow(k,style,example)}).join('')+'</div>');
  var panel=$('ov').querySelector('.sheet');panel.classList.add('daruv-style-sheet');
- var input=$('style-input'),copyBtn=$('style-copy'),reset=$('style-reset'),current=$('style-current'),list=$('style-choices'),result='';
+ var reset=$('style-reset'),list=$('style-choices'),busy=false;
  var buttons=Array.prototype.slice.call(list.querySelectorAll('button[data-style-choice]'));
  function update(){
-   var raw=input.value.trim(),source=raw||example;result=raw?messageStyle(raw,style):'';
-   copyBtn.disabled=!raw;reset.disabled=style==='natural';current.textContent=choices[style][0];
-   buttons.forEach(function(b){var k=b.dataset.styleChoice,on=k===style,preview=b.querySelector('.style-bubble'),action=b.querySelector('.style-select-label');b.setAttribute('aria-pressed',String(on));if(preview)preview.textContent=messageStyle(source,k);if(action)action.textContent=on?'✓ Выбран':'Выбрать'});
+   reset.disabled=busy||style==='natural';
+   buttons.forEach(function(b){var on=b.dataset.styleChoice===style,action=b.querySelector('.style-select-label');b.disabled=busy;b.setAttribute('aria-pressed',String(on));if(action)action.textContent=on?'✓ Выбран':'Выбрать'});
  }
- function choose(k){if(!choices[k])return;style=k;persistPreference('style',k);try{localStorage.setItem('daruv_message_style',style)}catch(e){}syncStyleLabel();hap();update()}
+ async function choose(k){
+   if(busy||!choices[k]||k===style)return;
+   if(!INIT||!ME||ME.offline){toast('Открой Mini App через Telegram');return}
+   busy=true;update();
+   try{
+     var d=await post('/api/preferences',{key:'outgoing_style',value:k});
+     if(ME)ME.preferences=Object.assign({},ME.preferences,{outgoing_style:d.outgoing_style});
+     style=d.outgoing_style;syncStyleLabel();
+     toast(style==='natural'?'Стиль выключен':'Стиль включён для исходящих');
+   }catch(e){toast('Не удалось сохранить стиль')}
+   finally{busy=false;if(panel.isConnected)update()}
+ }
  buttons.forEach(function(b){b.onclick=function(){choose(b.dataset.styleChoice)}});
- input.oninput=update;
- copyBtn.onclick=function(){if(!copyBtn.disabled&&result){copy(result,this)}};
  reset.onclick=function(){choose('natural')};
  update();
 }
@@ -1481,6 +1509,7 @@ def api_me(user: dict) -> dict:
     return {
         "id": uid, "name": name, "username": user.get("username") or (row["username"] if row else ""),
         "preferences": preferences, "referrals": referrals, "feedback_reasons": prefs.FEEDBACK_REASONS,
+        "connected": bool(row and row["is_connected"] and row["business_connection_id"]),
         "photo": user.get("photo_url") or "", "plus": plus_state(row, uid),
         "balance": int(row["balance"]) if row else 0, "chats": chats, "bot": BOT_USERNAME,
         "prices": plan_prices(), "admin": uid == ADMIN_ID,
@@ -2044,7 +2073,7 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
                 return self._json({"status":status})
             if path == "/api/preferences":
                 key, value = body.get("key"), body.get("value")
-                if key not in ("style", "sound") or (key == "style" and not isinstance(value,str)):
+                if key not in ("style", "outgoing_style", "sound") or (key in ("style", "outgoing_style") and not isinstance(value,str)):
                     return self._json({"error":"bad_request"},400)
                 with closing(db_connect()) as conn:
                     try:

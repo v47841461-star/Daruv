@@ -64,15 +64,23 @@ def stylize(raw, key):
 
 def ensure(conn):
     conn.execute("CREATE TABLE IF NOT EXISTS daruv_preferences(user_id INTEGER PRIMARY KEY, style TEXT DEFAULT 'natural', sound INTEGER DEFAULT 0)")
+    conn.execute("CREATE TABLE IF NOT EXISTS daruv_outgoing_style(user_id INTEGER PRIMARY KEY, style TEXT NOT NULL)")
     conn.execute("CREATE TABLE IF NOT EXISTS daruv_feedback(user_id INTEGER PRIMARY KEY, reason TEXT NOT NULL)")
     conn.execute("CREATE TABLE IF NOT EXISTS daruv_activity(user_id INTEGER NOT NULL, stage TEXT NOT NULL, PRIMARY KEY(user_id,stage))")
 
 def settings(conn, uid):
     row = conn.execute("SELECT style,sound FROM daruv_preferences WHERE user_id=?", (uid,)).fetchone()
-    return {"style":row[0], "sound":bool(row[1])} if row else {"style":"natural", "sound":False}
+    return {"style":row[0] if row else "natural", "sound":bool(row[1]) if row else False,
+            "outgoing_style":outgoing_style(conn,uid)}
+
+def outgoing_style(conn, uid):
+    row = conn.execute("SELECT style FROM daruv_outgoing_style WHERE user_id=?", (uid,)).fetchone()
+    return row[0] if row and row[0] in STYLES else "natural"
 
 def save(conn, uid, key, value):
-    if key == "style" and value in STYLES:
+    if key == "outgoing_style" and isinstance(value, str) and value in STYLES:
+        sql = "INSERT INTO daruv_outgoing_style(user_id,style) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET style=excluded.style"
+    elif key == "style" and isinstance(value, str) and value in STYLES:
         sql = "INSERT INTO daruv_preferences(user_id,style) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET style=excluded.style"
     elif key == "sound" and type(value) is bool:
         sql = "INSERT INTO daruv_preferences(user_id,sound) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET sound=excluded.sound"

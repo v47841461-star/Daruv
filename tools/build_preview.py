@@ -25,7 +25,7 @@ ADAPTER = r"""
 (function(){
 'use strict';
 const logo=__LOGO__, now=Math.floor(Date.now()/1000), day=86400;
-const me={id:1001,bot:'daruv_bot',feedback_reasons:{settings:'Не нашёл настройки',value:'Не понял, зачем Plus',other:'Другая причина'},preferences:{style:'natural',sound:false},name:'Алекс · демо',username:'daruv_demo',photo:logo,
+const me={id:1001,bot:'daruv_bot',connected:true,referrals:2,feedback_reasons:{settings:'Не нашёл настройки',value:'Не понял, зачем Plus',other:'Другая причина'},preferences:{style:'natural',sound:false},name:'Алекс · демо',username:'daruv_demo',photo:logo,
  plus:{state:'active',days:24,until:now+24*day},balance:120,chats:3,admin:true,music:null,
  prices:{unlimited:349,'30d':149,'7d':49}};
 const users=[{id:1001,name:me.name,username:me.username,plus:me.plus,balance:120,spent:149},
