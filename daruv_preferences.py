@@ -5,6 +5,7 @@ import re
 import sqlite3
 
 from daruv_style_lexicon import PHRASES, STYLE_KEYS
+from daruv_style_bank import stylize_productive
 
 FEEDBACK_REASONS = {
     "settings": "Не нашёл настройки",
@@ -161,7 +162,13 @@ def stylize(raw, key):
             return _with_case(value, LEXICON[alias][index])
         pieces[j] = PHRASE_MATCH.sub(choose, piece)
 
-    return "".join(pieces) if found else _fallback(text, pieces, key)
+    if found:
+        return "".join(pieces)
+    if len(pieces) == 1:
+        expanded = stylize_productive(text, key)
+        if expanded is not None:
+            return expanded
+    return _fallback(text, pieces, key)
 
 
 def render_style_examples(html):
