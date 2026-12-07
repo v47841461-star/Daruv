@@ -41,6 +41,7 @@ def run():
               "last": {"t": "Спасибо!", "k": "text", "ts": now - 3600, "d": 0, "o": 1}}]
     requests = []
     failures = []
+    peer_empty = [False]
 
     def route(request_route):
         request = request_route.request
@@ -64,7 +65,7 @@ def run():
             data = me.setdefault("preferences", {"style": "natural", "sound": False})
             data[field["key"]] = field["value"]
         elif path == "/api/peer":
-            data = {**chats[0], "bio": "Тест профиля"}
+            data = {**chats[0], "bio": "Тест профиля" if not peer_empty[0] else ""}
         elif path == "/api/auto":
             data = {"afk": False, "mode": {"text": "", "delayed": False}}
         elif path == "/api/chats":
@@ -153,15 +154,32 @@ def run():
         page.locator('[data-chat="100"]').click()
         page.locator('#view.on').wait_for()
         page.locator("#view").get_by_text("Тест удалённого сообщения", exact=True).wait_for()
+        page.locator("#peer-open").click()
+        dialog = page.get_by_role("dialog",name="Профиль собеседника")
+        dialog.get_by_text("Тест профиля",exact=True).wait_for()
+        assert dialog.locator(".peer-bio").count() == 1
+        assert dialog.locator(".peer-identity .av").count() == 1
+        dialog.get_by_role("button",name="К переписке").click()
+        assert page.locator("#view.on").count() == 1
+        page.locator("#peer-open").click()
+        dialog.get_by_text("Тест профиля",exact=True).wait_for()
+        page.set_viewport_size({"width":320,"height":700})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.screenshot(path=str(OUTPUT / "peer-mobile.png"),full_page=False)
+        page.keyboard.press("Escape")
+        page.set_viewport_size({"width":390,"height":844})
+        peer_empty[0] = True
+        page.locator("#peer-open").click()
+        dialog.get_by_role("button",name="К переписке").wait_for()
+        assert dialog.locator(".peer-bio").count() == 0
+        assert dialog.get_by_text("Описание недоступно").count() == 0
+        dialog.get_by_role("button",name="К переписке").click()
         page.locator("#back").click()
 
         page.locator('#tabs [data-t="me"]').click()
         page.locator("[data-pay]").first.wait_for()
-        page.get_by_text("Daruv подключён", exact=True).wait_for()
-        assert page.locator(".profile-friend-count").inner_text() == "2"
-        for width in (320,390):
-            page.set_viewport_size({"width":width,"height":844})
-            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert page.locator("#me .pf.glass").count() == 1
+        assert page.locator("#me .stats .stat").count() == 2
         page.screenshot(path=str(OUTPUT / "profile-mobile.png"), full_page=False)
         page.locator("[data-pay]").first.click()
         page.locator("[data-buy]").first.wait_for()

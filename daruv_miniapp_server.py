@@ -337,28 +337,20 @@ html,body{background:#111418;min-height:100%;overscroll-behavior-x:none}
 .tabs.tracking .ind:before{opacity:1}.tabs.tracking .ind{scale:1.025 1.035}
 @media(prefers-reduced-motion:reduce){.tabs.tracking .ind{scale:1}}
 
-.profile-identity{display:flex;align-items:center;text-align:left;gap:14px;padding:15px 16px;border-radius:26px}
-.profile-identity .av{width:52px;height:52px;font-size:23px;margin:0;flex:none;box-shadow:0 0 0 1px #fff3}
-.profile-account{min-width:0;flex:1}
-.profile-account h2{font-size:19px;line-height:1.2}
-.profile-account .nk{font-size:12px;margin:3px 0 0}
-.profile-connection{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-size:11px;color:var(--t2)}
-.profile-connection::before{content:"";width:6px;height:6px;border-radius:50%;background:#a6adb7;flex:none}
-.profile-connection.is-connected::before{background:#87d8b5}
-.profile-plus{padding:14px 16px;margin-top:12px}.profile-plus .big2{font-size:25px;margin-top:7px}.profile-plus .mut{line-height:1.35}
-.profile-plus .mut+.btn{margin-top:12px}
-.profile-numbers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:24px;padding:11px 6px;margin-top:12px}
-.profile-number{padding:2px 11px;min-width:0}.profile-number+.profile-number{border-left:1px solid var(--line)}
-.profile-number span{display:block;color:var(--t2);font-size:11px}.profile-number b{font-size:17px}
-.profile-invite.quick-row{border:1px solid var(--line);border-radius:24px;padding:11px 14px;min-height:55px;text-align:left;background:#272e36}
-.profile-invite .quick-text{flex:1}.profile-invite .quick-text b{font-size:15px}
-.profile-invite .quick-text small{line-height:1.35}
-.profile-friend-count{font:600 13px var(--m);color:var(--t2);white-space:nowrap;align-self:center}
-.profile-section-title{margin:4px 4px 0;color:var(--t2);font-size:13px;font-weight:600}
 .profile-tools{display:grid;gap:10px;background:none;border:0;box-shadow:none;padding:0;overflow:visible}
 .profile-tools .quick-row{border:1px solid var(--line);border-radius:26px;background:linear-gradient(145deg,#343a40,#22272c);min-height:62px;padding:10px 16px}
-#peer-open{border:0;background:transparent;color:inherit;padding:0;border-radius:50%;cursor:pointer}
-.peer-details{text-align:center}.peer-details .av{margin:0 auto 12px;width:68px;height:68px}.peer-details p{white-space:pre-wrap;overflow-wrap:anywhere}
+#peer-open{border:0;background:transparent;color:inherit;padding:0 6px 0 0;border-radius:22px;cursor:pointer;min-height:44px;min-width:0;flex:1;display:flex;align-items:center;gap:10px;text-align:left}#vav{display:block;flex:none}.peer-header-copy{min-width:0;flex:1}#vn,#vs{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#peer-open .peer-header-next{flex:none;color:var(--t2)}
+.peer-details{display:grid;gap:12px;margin-bottom:12px}
+.peer-identity{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:24px;background:#d4d8dc0a}
+.peer-identity .av{width:53px;height:53px;font-size:23px;margin:0;flex:none}
+.peer-identity-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.peer-identity h3{margin:0;text-align:left;font-size:17px}
+.peer-handle{display:block;margin-top:3px;color:var(--t2);font-size:13px}
+.peer-bio{padding:10px 14px;border-left:2px solid #ee88b26e;border-radius:3px 14px 14px 3px;background:#d4d8dc08}
+.peer-bio h4{margin:0 0 4px;color:var(--t2);font-size:11px;font-weight:650}
+.peer-bio p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45}
+.peer-actions{display:grid;gap:8px}.peer-actions .btn{min-height:44px}
+.peer-actions button[hidden]{display:none}
 .msgs{max-width:620px;width:100%;margin:auto;box-sizing:border-box;gap:7px}.msgs .b{max-width:85%;overflow-wrap:anywhere;box-shadow:none}
 .msgs .in{border-radius:18px 18px 18px 7px}.msgs .out{border-radius:18px 18px 7px 18px}
 .shell{touch-action:pan-y}
@@ -376,14 +368,14 @@ html,body{background:#111418;min-height:100%;overscroll-behavior-x:none}
     <div id="list"></div>
   </section>
   <section id="p-chats" class="hidden" aria-labelledby="chats-title"><h1 id="chats-title">Чаты</h1><p class="sub">Сохранённая переписка подключённых чатов</p><div id="chats"></div></section>
-  <section id="p-me" class="hidden" aria-label="Профиль"><div id="me"></div><section class="glass home-more profile-tools" aria-labelledby="profile-settings"><h2 class="profile-section-title" id="profile-settings">Настройки</h2><button class="quick-row" id="home-style-open" data-style-open="1"><span class="quick-icon" data-icon="type" aria-hidden="true"></span><span class="quick-text"><b>Стиль сообщения</b><small id="home-style-label">Выбрать стиль без ИИ</small></span><span class="quick-chevron" data-icon="next" aria-hidden="true"></span></button><button class="quick-row" id="ui-sound" type="button" aria-pressed="false"><span class="quick-icon" data-icon="music" aria-hidden="true"></span><span class="quick-text"><b>Звуки интерфейса</b><small id="ui-sound-label">Выключены</small></span><span class="quick-chevron" aria-hidden="true">♪</span></button></section></section>
+  <section id="p-me" class="hidden" aria-label="Профиль"><div id="me"></div><section class="glass home-more profile-tools" aria-label="Настройки"><button class="quick-row" id="home-style-open" data-style-open="1"><span class="quick-icon" data-icon="type" aria-hidden="true"></span><span class="quick-text"><b>Стиль сообщения</b><small id="home-style-label">Выбрать стиль без ИИ</small></span><span class="quick-chevron" data-icon="next" aria-hidden="true"></span></button><button class="quick-row" id="ui-sound" type="button" aria-pressed="false"><span class="quick-icon" data-icon="music" aria-hidden="true"></span><span class="quick-text"><b>Звуки интерфейса</b><small id="ui-sound-label">Выключены</small></span><span class="quick-chevron" aria-hidden="true">♪</span></button></section></section>
 </main>
 <nav class="tabs glass" id="tabs" aria-label="Основные разделы"><div class="ind" id="ind" aria-hidden="true"></div>
   <button data-t="home" class="on" aria-current="page"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg>Главная</button>
   <button data-t="chats"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>Чаты</button>
   <button data-t="me"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Профиль</button>
 </nav>
-<section class="view" id="view" aria-hidden="true" aria-label="Переписка"><header class="vh glass"><button class="back" id="back" aria-label="Вернуться к чатам" data-icon="back"></button><button id="peer-open" type="button" aria-label="Профиль собеседника"><span id="vav"></span></button><div><b id="vn"></b><span id="vs"></span></div></header><div class="msgs" id="msgs" role="log" aria-label="Сообщения"></div></section>
+<section class="view" id="view" aria-hidden="true" aria-label="Переписка"><header class="vh glass"><button class="back" id="back" aria-label="Вернуться к чатам" data-icon="back"></button><button id="peer-open" type="button" aria-haspopup="dialog" aria-label="Профиль собеседника"><span id="vav"></span><span class="peer-header-copy"><b id="vn"></b><span id="vs"></span></span><span class="peer-header-next" data-icon="next" aria-hidden="true"></span></button></header><div class="msgs" id="msgs" role="log" aria-label="Сообщения"></div></section>
 <section class="view" id="adm" aria-hidden="true" aria-label="Админ-панель"><header class="vh glass"><button class="back" id="aback" aria-label="Вернуться в профиль" data-icon="back"></button><div><b>Админ-панель</b><span>пользователи и подписки</span></div></header><div class="body">
   <section class="sb glass" id="amusic" style="margin-top:0;margin-bottom:12px"></section><input type="file" class="file" id="mfile" accept="audio/*,.mp3,.m4a,.ogg,.wav">
   <div class="stats" id="astats"></div>
@@ -581,15 +573,24 @@ function markSeen(id){var c=(CHATS||[]).filter(function(x){return x.id==id})[0];
 function openChat(id){var req=++CHAT_REQUEST,c=(CHATS||[]).filter(function(x){return x.id==id})[0]||{id:id},nm=c.name||(c.username?'@'+c.username:'ID '+id);$('vav').innerHTML=avatar(nm,id,'/api/avatar?id='+id+au());$('vn').textContent=nm;$('vs').textContent=c.username?'@'+c.username:'Сохранённая переписка';$('peer-open').dataset.peer=id;var cached=recentThreads.get(id),eligible=ME&&ME.plus&&ME.plus.state!=='none'&&(!ME.plus.until||ME.plus.until<0||ME.plus.until*1000>Date.now());if(!eligible||!cached||Date.now()-cached.ts>12000||cached.deleted!==(c.del||0)||cached.last!==(c.last&&c.last.ts))cached=null;$('msgs').innerHTML=cached?cached.html:'<div class="day">Загружаю сообщения…</div>';$('view').classList.add('on');$('view').setAttribute('aria-hidden','false');$('tabs').classList.add('hide');$('tabs').inert=true;$('shell').inert=true;$('mus').inert=true;$('back').focus();hap();try{tg.BackButton.show()}catch(e){}if(cached){$('msgs').scrollTop=1e9;return}api('/api/chat?id='+id).then(function(d){if(req!==CHAT_REQUEST)return;markSeen(id);var h='',day='';(d.messages||[]).forEach(function(m){var dd=new Date(m.ts*1000).toLocaleDateString('ru',{day:'numeric',month:'long'});if(dd!==day){day=dd;h+='<div class="day">'+dd+'</div>'}var src='/api/file?c='+id+'&m='+m.id+au(),media='';if(m.f){if(m.k==='photo'||m.k==='sticker')media='<img class="'+(m.k==='sticker'?'stk':'')+'" src="'+src+'" alt="'+(TL[m.k]||'Изображение')+'" onerror="this.outerHTML=\'<span class=fl>Изображение недоступно</span>\'">';else if(m.k==='video'||m.k==='animation'||m.k==='video_note')media='<video src="'+src+'" controls playsinline preload="metadata"></video>';else if(m.k==='voice'||m.k==='audio')media='<audio src="'+src+'" controls preload="none"></audio>';else media='<a class="fl" download href="'+esc(src)+'">Скачать файл</a>'}else if(m.k!=='text')media='<span class="fl">'+(TL[m.k]||'')+'</span>';var tm=new Date(m.ts*1000).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'});h+='<div class="b '+(m.o?'out':'in')+(m.d?' dl':'')+'"'+(m.t?' data-msg="'+esc(m.t)+'"':'')+'>'+(m.d?'<div class="dh">'+icon('trash',12)+'Сообщение удалено</div>':'')+'<div class="tx">'+media+(m.k==='sticker'&&m.f?'':esc(m.t))+'</div><span class="mt">'+(m.e?'изм. · ':'')+tm+'</span></div>'});$('msgs').innerHTML=h||'<div class="day">Сообщений пока нет</div>';rememberThread(id,$('msgs').innerHTML,c);$('msgs').scrollTop=1e9}).catch(function(e){if(req!==CHAT_REQUEST)return;$('msgs').innerHTML=e===403?locked():empty('signal','Не удалось загрузить','Вернись в список чатов и попробуй ещё раз.')})}
 async function openPeer(id){
  var c=(CHATS||[]).find(x=>x.id==id);if(!c)return;
- sheet('<section class="peer-details" id="peer-card"></section><button class="btn ghost w" data-close="1">Закрыть</button>');
- var node=$('peer-card');
- function draw(d,status){
-   node.innerHTML=avatar(d.name||d.username||'?',id,'/api/avatar?id='+id+au())+'<h3>'+esc(d.name||'Собеседник')+'</h3>'+
-    (d.username?'<p>@'+esc(d.username)+'</p>':'')+'<p class="mut">'+esc(d.bio||status)+'</p>';
+ sheet('<h3>Собеседник</h3><section aria-label="Карточка собеседника" class="peer-details" id="peer-card"></section><div class="peer-actions"><button type="button" class="btn ghost w" id="peer-telegram" hidden>Открыть в Telegram</button><button type="button" class="btn ghost w" data-close="1">К переписке</button></div>');
+ var node=$('peer-card'),telegram=$('peer-telegram'),panel=node.closest('.sheet');
+ panel.classList.add('peer-sheet');panel.setAttribute('aria-label','Профиль собеседника');
+ function draw(d){
+   var username=String(d.username||'').trim().replace(/^@/,'');
+   if(!/^[a-zA-Z0-9_]{3,32}$/.test(username))username='';
+   var name=String(d.name||'').trim()||(username?'@'+username:'Собеседник');
+   var bio=String(d.bio||'').trim();
+   node.innerHTML='<header class="peer-identity">'+avatar(name,id,'/api/avatar?id='+id+au())+
+    '<div class="peer-identity-text"><h3>'+esc(name)+'</h3>'+
+    (username&&name.toLowerCase()!==('@'+username).toLowerCase()?'<span class="peer-handle">@'+esc(username)+'</span>':'')+'</div></header>'+
+    (bio?'<section class="peer-bio"><h4>О себе</h4><p>'+esc(bio)+'</p></section>':'');
+   telegram.hidden=!username||!tg||!tg.openTelegramLink;
+   telegram.onclick=telegram.hidden?null:function(){tg.openTelegramLink('https://t.me/'+username)};
  }
- draw(c,'Загружаю описание…');
- try{var d=await api('/api/peer?id='+id);if(node.isConnected)draw(d,'Описание недоступно')}
- catch(e){if(node.isConnected)draw(c,'Описание недоступно')}
+ draw(c);
+ try{var d=await api('/api/peer?id='+encodeURIComponent(id));if(node.isConnected)draw(d)}
+ catch(e){/* Keep the compact chat data if the optional bio is unavailable. */}
 }
 function closeChat(){CHAT_REQUEST++;$('view').classList.remove('on');$('adm').classList.remove('on');$('view').setAttribute('aria-hidden','true');$('adm').setAttribute('aria-hidden','true');$('tabs').classList.remove('hide');$('tabs').inert=false;$('shell').inert=false;$('mus').inert=false;try{tg.BackButton.hide()}catch(e){}var b=document.querySelector('#tabs button.on');if(b)b.focus()}
 
@@ -601,20 +602,10 @@ function renderMe(){
   if(p.state==='forever'){pill='<span class="pill pk">✦ Навсегда</span>';big='Твой безлимит';mut='Подписка не заканчивается';pc=100;btn=''}
   else if(p.state==='active'){pill='<span class="pill on">Активна</span>';big='Ещё '+(p.until*1000-Date.now()<86400000?Math.max(1,Math.ceil((p.until*1000-Date.now())/60000))+' мин':daysText(p.days));mut='до '+new Date(p.until*1000).toLocaleDateString('ru',{day:'numeric',month:'long',year:'numeric'});pc=Math.max(4,Math.min(100,p.days/30*100));btn='Продлить Plus'}
   else{pill='<span class="pill">Не активна</span>';big='Plus выключен';mut='Открой удалёнки, чаты и все команды';btn='Купить Daruv Plus'}
-  var account='<div class="pf glass profile-identity">'+avatar(nm,d.id,d.photo)+'<div class="profile-account"><h2>'+esc(nm)+'</h2><div class="nk">'+(d.username?'@'+esc(d.username):'ID '+esc(d.id))+'</div>'+
-    (!d.offline?'<span class="profile-connection'+(d.connected?' is-connected':'')+'">'+(d.connected?'Daruv подключён':'Daruv не подключён')+'</span>':'')+'</div></div>';
-  if(d.offline){
-    $('me').innerHTML=account+'<div class="notice">Не удалось обновить профиль и подписку.</div><button class="btn ghost w" data-reload-me="1">Обновить профиль</button>';
-    return;
-  }
-  $('me').innerHTML=account+
-    '<div class="sb glass profile-plus"><div class="sbt"><b>Daruv Plus</b>'+pill+'</div><div class="big2">'+big+'</div><div class="mut">'+mut+'</div>'+
-    (p.state==='active'?'<div class="bar" aria-hidden="true"><i style="width:'+pc+'%"></i></div>':'')+
-    (btn?'<button class="btn w" data-pay="1">'+btn+'</button>':'')+'</div>'+
-    '<div class="glass profile-numbers"><div class="profile-number"><span>Баланс</span><b>'+esc(d.balance||0)+' ★</b></div><div class="profile-number"><span>Сохранено чатов</span><b>'+esc(d.chats||0)+'</b></div></div>'+
-    '<div class="profile-actions">'+
-    (d.bot?'<button type="button" class="quick-row profile-invite" data-invite="1"><span class="quick-text"><b>Пригласить друга</b><small>+1 день Plus, когда друг подключит Daruv</small></span><span class="profile-friend-count" aria-label="Подключились: '+esc(d.referrals||0)+'">'+esc(d.referrals||0)+'</span>'+icon('next',16)+'</button>':'')+
-    (d.admin?'<button class="btn white w" data-admin="1">'+icon('shield',18)+'Админ-панель</button>':'')+'</div>';
+  $('me').innerHTML='<div class="pf glass">'+avatar(nm,d.id,d.photo)+'<h2>'+esc(nm)+'</h2><div class="nk">'+(d.username?'@'+esc(d.username):'ID '+esc(d.id))+'</div></div>'+
+  (d.offline?'<div class="notice">Не удалось обновить профиль и подписку. Попробуй ещё раз.</div><button class="btn ghost w" data-reload-me="1">Обновить профиль</button>':'<div class="sb glass"><div class="sbt"><b style="font-size:17px">Daruv Plus</b>'+pill+'</div><div class="big2">'+big+'</div><div class="mut">'+mut+'</div><div class="bar" aria-hidden="true"><i style="width:'+pc+'%"></i></div>'+(btn?'<button class="btn w" data-pay="1">'+btn+'</button>':'')+'</div><div class="stats"><div class="stat glass"><span class="mut">Баланс</span><b>'+(d.balance||0)+' ★</b></div><div class="stat glass"><span class="mut">Сохранено чатов</span><b>'+(d.chats||0)+'</b></div></div>')+
+  '<div class="profile-actions">'+(!d.offline&&d.bot?'<button class="btn ghost w" data-invite="1">Пригласить друга · +1 день Plus</button>':'')+
+  (d.admin?'<button class="btn white w" data-admin="1">'+icon('shield',18)+'Админ-панель</button>':'')+'</div>';
 }
 var PAYING=false;
 function showPlans(){var p=ME&&ME.prices;if(!p){api('/api/me').then(function(d){ME=d;showPlans()}).catch(function(){toast('Открой приложение через Telegram')});return}if(INIT)post('/api/shop/open',{}).catch(()=>{});var save=Math.round((1-(p['30d']/30)/(p['7d']/7))*100);function row(k,t,s,hit){return '<button class="plan glass'+(hit?' hit':'')+'" data-buy="'+k+'"><span><b>'+t+'</b><span class="mut">'+s+'</span></span><span class="pr">'+esc(p[k])+' ★</span></button>'}sheet('<h3>Daruv Plus</h3><div class="mut">Выбери удобный срок.<br>Оплата звёздами Telegram.</div><div class="plan-stack">'+row('unlimited','Безлимит навсегда','Один платёж. Все возможности Plus.',1)+row('30d','30 дней',save>0?'На '+save+'% выгоднее за день, чем 7 дней':'Plus на месяц')+row('7d','7 дней','Познакомиться с Plus')+'</div><div class="plan-actions"><button class="btn w ghost" data-feedback-open>Что помешало выбрать Plus?</button><button class="btn w ghost" data-close="1">Вернуться</button></div>')}
