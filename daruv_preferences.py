@@ -4,6 +4,7 @@ import logging
 import re
 import sqlite3
 
+from daruv_corpus_reader import lookup as lookup_full_corpus
 from daruv_style_lexicon import PHRASES, STYLE_KEYS
 from daruv_style_bank import stylize_productive
 from daruv_style_context import stylize_context
@@ -100,6 +101,8 @@ def stylize(raw, key):
     if not text or key not in STYLES or key == "natural" or text.startswith((".", "/", "!")) or CRITICAL.search(text):
         return raw
     pieces = PROTECTED.split(text)
+    if len(pieces) == 1 and (archived := lookup_full_corpus(None, text, key)) is not None:
+        return archived if archived != text else raw
     if len(pieces) == 1:
         clauses = SLANG_BOUNDARY.split(text)
         slang_changed = False
