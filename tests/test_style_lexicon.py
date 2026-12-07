@@ -38,3 +38,19 @@ class StyleLexiconTests(unittest.TestCase):
             self.assertIn(text,prefs.stylize(text,mode),mode)
         self.assertEqual(prefs.stylize(text,"funny").casefold(),text.casefold())
         self.assertEqual(prefs.stylize(text,"natural"),text)
+
+    def test_examples_that_used_to_get_only_decorations(self):
+        for incoming, bold, cute in [
+            ("Здарвоо", "Йо", "Приветик"),
+            ("Че как там?", "Ну как ты?", "Как ты там?"),
+            ("Хаха!", "Я ору!", "Хи-хи!"),
+            ("Ну ок", "Ну окей", "Окей, хорошо"),
+            ("Ну ладно", "Да ладно уж", "Ну ладненько"),
+            ("Хаха пошли", "Хаха, погнали", "Хи-хи, пойдём"),
+        ]:
+            with self.subTest(incoming=incoming):
+                self.assertEqual(prefs.stylize(incoming,"bold"), bold)
+                self.assertEqual(prefs.stylize(incoming,"cute"), cute)
+        for text in ("Я", "Я какую", "Или от", "Тварь", "Тупой", "Ты тупой", "Аэродинамика"):
+            for mode in prefs.STYLES:
+                self.assertEqual(prefs.stylize(text,mode), text, (mode,text))

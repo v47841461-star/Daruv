@@ -89,3 +89,13 @@ class OutgoingStyleTests(unittest.IsolatedAsyncioTestCase):
         msg=self.message()
         self.assertIs(await self.apply(self.bot,msg,12),msg)
         self.assertEqual(self.bot.edit_message_text.await_count,1)
+
+    async def test_keyboard_slang_edits_but_fragments_do_not(self):
+        prefs.save(self.conn, 12, "outgoing_style", "bold")
+        for text in ("Тупой", "Я какую", "Или от"):
+            msg = self.message(text=text)
+            self.assertIs(await self.apply(self.bot, msg, 12), msg)
+        self.bot.edit_message_text.assert_not_called()
+        msg = self.message(text="Чё как там?")
+        self.assertEqual((await self.apply(self.bot, msg, 12)).text, "Ну как ты?")
+        self.bot.edit_message_text.assert_awaited_once()

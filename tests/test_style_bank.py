@@ -29,7 +29,7 @@ class StyleBankTests(unittest.TestCase):
         self.assertEqual(prefs.stylize("Покажи мохнатого попугая", "gentle"),
                          "Если не трудно, покажи мохнатого попугая")
         self.assertIn("не отправляй", prefs.stylize("Не отправляй фото", "funny").casefold())
-        self.assertEqual(prefs.stylize("проверь @Alex", "cold"), "проверь @Alex.")
+        self.assertEqual(prefs.stylize("проверь @Alex", "cold"), "проверь @Alex")
         self.assertEqual(prefs.stylize(".dl https://example.com", "cute"),
                          ".dl https://example.com")
 

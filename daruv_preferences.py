@@ -45,18 +45,11 @@ PROTECTED = re.compile(
     r'[@#][\w]+|`[^`]*`|«[^»]*»|“[^”]*”|"[^"]*"|<[^<>]*>)',
     re.IGNORECASE,
 )
-CYRILLIC = re.compile(r"[а-яё]", re.IGNORECASE)
 CRITICAL = re.compile(
     r"\b(?:sos|срочно|пожар\w*|горит|помогите|скорая|полиция|авари\w*|"
     r"умира\w*|умер\w*|смерт\w*|погиб\w*|больниц\w*|суицид\w*|"
     r"не могу дышать|навредить себе|мне плохо)\b", re.IGNORECASE,
 )
-FALLBACK_PREFIX = {
-    "confident": "По делу: ", "smart": "Суть: ",
-    "beautiful": "✦ ", "bold": "Прямо: ",
-}
-FALLBACK_SUFFIX = {"cute": " ♡", "kind": " 🙂", "gentle": " 🌸"}
-
 
 def _key(text):
     return " ".join(text.casefold().replace("ё", "е").split())
@@ -102,26 +95,10 @@ def _with_case(original, alternate):
     return alternate
 
 
-def _fallback(text, pieces, style):
-    # Unknown words are not forcibly synonymized. Keep identifiers, quoted
-    # phrases and Latin words verbatim; change only the surrounding tone.
-    if len(text) > 500 or not any(CYRILLIC.search(p) for p in pieces[::2]):
-        return text
-    if style in FALLBACK_SUFFIX:
-        return text + FALLBACK_SUFFIX[style]
-    if style in FALLBACK_PREFIX:
-        return FALLBACK_PREFIX[style] + text
-    if style == "cold":
-        return text if text[-1] in ".!?…" else text + "."
-    if style == "lazy":
-        return text if text[-1] in ".!?…" else text + "…"
-    return text
-
-
 def stylize(raw, key):
     text = raw.strip()
     if not text or key not in STYLES or key == "natural" or text.startswith((".", "/", "!")) or CRITICAL.search(text):
-        return text
+        return raw
     pieces = PROTECTED.split(text)
     if len(pieces) == 1:
         clauses = SLANG_BOUNDARY.split(text)
@@ -145,8 +122,8 @@ def stylize(raw, key):
             return (stylize_productive(text, key) or contextual) if "?" in text else contextual
     if key == RAW_STYLE:
         if len(pieces) != 1:
-            return text
-        return stylize_productive(text, "bold") or text
+            return raw
+        return stylize(raw, "bold")
     index = STYLE_COLUMN[key]
     found = False
     offset = 0
@@ -184,7 +161,7 @@ def stylize(raw, key):
         expanded = stylize_productive(text, key)
         if expanded is not None:
             return expanded
-    return _fallback(text, pieces, key)
+    return raw
 
 
 def style_examples():
