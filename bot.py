@@ -2001,6 +2001,63 @@ def build_sub_gate_screen(missing: list[dict[str, str]]) -> tuple[str, InlineKey
     return text, InlineKeyboardMarkup(inline_keyboard=rows), db.get_screen_photo("sub")
 
 
+RULES_VERSION = 1
+RULES_TEXT = (
+    "◈ <b>DARUV · Правила и конфиденциальность</b>\n"
+    "───────────────\n\n"
+    "<b>1. Какие данные обрабатываются</b>\n"
+    "Telegram ID, имя, статус подключения, подписки и платежей. "
+    "При подключении автоматизации бот получает доступные ему сообщения и данные чатов "
+    "для работы функций, истории и настроек. При обращении в поддержку администратор "
+    "получает отправленные вами материалы.\n\n"
+    "<b>2. Правила использования</b>\n"
+    "Используйте Daruv только в разрешённых чатах и законных целях. "
+    "Не собирайте, не сохраняйте и не распространяйте чужие фото, переписки, геолокацию "
+    "и иные личные данные без необходимых разрешений. Не обходите защиту Telegram.\n\n"
+    "<b>3. Ответственность</b>\n"
+    "Вы отвечаете за свои действия и использование полученных данных. "
+    "Принятие правил не заменяет согласие других людей и не снимает обязанностей с Daruv.\n\n"
+    "<b>4. Управление данными</b>\n"
+    "Автоматизацию можно отключить в настройках Telegram. "
+    "По вопросам обработки или удаления данных обратитесь в поддержку Daruv.\n\n"
+    "<i>Нажимая «Принимаю правила», вы подтверждаете ознакомление с этими условиями.</i>"
+)
+
+
+def rules_accepted(user_id: int) -> bool:
+    return db.get_setting(f"rules:accepted:v{RULES_VERSION}:{user_id}") is not None
+
+
+def build_rules_screen(entry: str = "home") -> tuple[str, InlineKeyboardMarkup]:
+    entry = "shop" if entry == "shop" else "home"
+    return RULES_TEXT, InlineKeyboardMarkup(inline_keyboard=[
+        [styled_btn("✓ Принимаю правила", style="success",
+                    callback_data=f"rules:accept:{RULES_VERSION}:{entry}")],
+        [styled_btn("Отказаться", callback_data="rules:decline")],
+        [styled_btn("Поддержка", callback_data="support:start")],
+    ])
+
+
+async def show_rules_screen(bot: Bot, user_id: int,
+                            callback: Optional[CallbackQuery] = None,
+                            entry: str = "home") -> None:
+    text, kb = build_rules_screen(entry)
+    await render_screen(bot, user_id, text, kb, callback=callback)
+
+
+async def ensure_business_rules(bot: Bot, user_id: int) -> bool:
+    if rules_accepted(user_id):
+        return True
+    key = f"rules:notice:v{RULES_VERSION}:{user_id}"
+    if db.get_setting(key) is None:
+        db.set_setting(key, "1")
+        try:
+            await show_rules_screen(bot, user_id)
+        except Exception:
+            logger.warning("Не удалось отправить правила пользователю %s", user_id)
+    return False
+
+
 def build_onboarding_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Optional[str]]:
     tag = f"@{BOT_USERNAME}"
     text = (
@@ -2442,6 +2499,8 @@ async def on_business_connection(event: BusinessConnection, bot: Bot) -> None:
     db.set_connection(user.id, event.id, event.is_enabled)
 
     if event.is_enabled:
+        if not await ensure_business_rules(bot, user.id):
+            return
         prefs.record(db.conn,user.id,"connected")
         await maybe_activate_trial(bot, user.id)
         await process_verified_referral(bot, user.id)
@@ -2486,7 +2545,7 @@ async def cmd_start(
         return
 
     first_visit = db.get_user(u.id) is None
-    user_row = db.upsert_user(u.id, u.username, u.full_name)
+    db.upsert_user(u.id, u.username, u.full_name)
 
     prefs.record(db.conn,u.id,"start")
     # Обработка реферального параметра (/start ref_123456)
@@ -2498,43 +2557,113 @@ async def cmd_start(
     elif first_visit and arg.isdigit():
         db.set_referrer_if_new(u.id, int(arg))
 
+    entry = "shop" if arg == "shop" else "home"
+    if not rules_accepted(u.id):
+        await show_rules_screen(bot, u.id, entry=entry)
+        return
+    await continue_start_after_rules(bot, u.id, entry)
+
+
+async def continue_start_after_rules(
+    bot: Bot, user_id: int, entry: str = "home",
+    callback: Optional[CallbackQuery] = None,
+) -> None:
+    user_row = db.get_user(user_id)
     # Проверяем обязательную подписку на официальный канал и чат Daruv
-    sub_ok, missing = await check_user_subscriptions(bot, u.id)
+    sub_ok, missing = await check_user_subscriptions(bot, user_id)
     if not sub_ok:
         text, kb, photo_id = build_sub_gate_screen(missing)
-        await render_screen(bot, u.id, text, kb, photo_id=photo_id)
+        await render_screen(bot, user_id, text, kb, photo_id=photo_id, callback=callback)
         return
 
-    prefs.record(db.conn,u.id,"onboarding")
-    await process_verified_referral(bot, u.id)
-    await maybe_activate_trial(bot, u.id)
+    prefs.record(db.conn,user_id,"onboarding")
+    await process_verified_referral(bot, user_id)
+    await maybe_activate_trial(bot, user_id)
 
     # Кнопка «Продлить / Оплатить» в Mini App открывает магазин
-    if arg == "shop":
-        shop_text, shop_kb = build_shop_screen(u.id)
+    if entry == "shop":
+        shop_text, shop_kb = build_shop_screen(user_id)
         await render_screen(
-            bot=bot, user_id=u.id, text=shop_text, reply_markup=shop_kb,
-            photo_id=db.get_screen_photo("shop"),
+            bot=bot, user_id=user_id, text=shop_text, reply_markup=shop_kb,
+            photo_id=db.get_screen_photo("shop"), callback=callback,
         )
         return
 
-    if user_row["is_connected"] or u.id == ADMIN_ID:
-        text, kb, photo_id = build_main_menu(u.id)
+    if user_row["is_connected"] or user_id == ADMIN_ID:
+        text, kb, photo_id = build_main_menu(user_id)
     else:
-        text, kb, photo_id = build_onboarding_screen(u.id)
+        text, kb, photo_id = build_onboarding_screen(user_id)
 
     await render_screen(
         bot=bot,
-        user_id=u.id,
+        user_id=user_id,
         text=text,
         reply_markup=kb,
-        photo_id=photo_id,
+        photo_id=photo_id, callback=callback,
     )
+
+
+@router.message(Command("rules"), F.chat.type == "private")
+async def cmd_rules(message: Message, bot: Bot, state: FSMContext) -> None:
+    await state.clear()
+    u = message.from_user
+    if not u:
+        return
+    if rules_accepted(u.id):
+        await message.answer(RULES_TEXT)
+    else:
+        db.upsert_user(u.id, u.username, u.full_name)
+        await show_rules_screen(bot, u.id)
+
+
+@router.callback_query(F.data.startswith(f"rules:accept:{RULES_VERSION}:"))
+async def cb_rules_accept(callback: CallbackQuery, bot: Bot, state: FSMContext) -> None:
+    await state.clear()
+    u = callback.from_user
+    if is_maintenance_blocked(u.id):
+        await callback.answer("△ Идут тех. работы", show_alert=True)
+        return
+    db.upsert_user(u.id, u.username, u.full_name)
+    if not rules_accepted(u.id):
+        db.set_setting(f"rules:accepted:v{RULES_VERSION}:{u.id}", str(int(time.time())))
+    await callback.answer("✓ Правила приняты")
+    entry = "shop" if callback.data.endswith(":shop") else "home"
+    await continue_start_after_rules(bot, u.id, entry, callback)
+
+
+@router.callback_query(F.data == "rules:decline")
+async def cb_rules_decline(callback: CallbackQuery, bot: Bot) -> None:
+    u = callback.from_user
+    if rules_accepted(u.id):
+        await callback.answer("Правила уже приняты. Управление данными — в поддержке.", show_alert=True)
+        return
+    await callback.answer("Правила не приняты")
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [styled_btn("Вернуться к правилам", callback_data="rules:show")],
+        [styled_btn("Поддержка", callback_data="support:start")],
+    ])
+    await render_screen(bot, u.id,
+        "○ <b>Правила не приняты</b>\n\n"
+        "Автоматизация чатов не будет обрабатывать сообщения до принятия правил. "
+        "Вы можете отключить Daruv в настройках Telegram или вернуться к условиям.",
+        kb, callback=callback)
+
+
+@router.callback_query(F.data == "rules:show")
+async def cb_rules_show(callback: CallbackQuery, bot: Bot) -> None:
+    await callback.answer()
+    await show_rules_screen(bot, callback.from_user.id, callback)
+
+
 
 
 @router.callback_query(F.data == "sub:check")
 async def cb_sub_check(callback: CallbackQuery, bot: Bot) -> None:
     u = callback.from_user
+    if not rules_accepted(u.id):
+        await callback.answer("Сначала ознакомьтесь с правилами Daruv")
+        await show_rules_screen(bot, u.id, callback)
+        return
     if is_maintenance_blocked(u.id):
         await callback.answer("△ Идут тех. работы", show_alert=True)
         return
@@ -2565,6 +2694,10 @@ async def cb_sub_check(callback: CallbackQuery, bot: Bot) -> None:
 @router.callback_query(F.data == "check_connection")
 async def cb_check_connection(callback: CallbackQuery, bot: Bot) -> None:
     u = callback.from_user
+    if not rules_accepted(u.id):
+        await callback.answer("Сначала ознакомьтесь с правилами Daruv")
+        await show_rules_screen(bot, u.id, callback)
+        return
     sub_ok, missing = await check_user_subscriptions(bot, u.id)
     if not sub_ok:
         await callback.answer("✕ Сначала подпишись на канал и чат Daruv", show_alert=True)
@@ -2590,6 +2723,10 @@ async def cb_check_connection(callback: CallbackQuery, bot: Bot) -> None:
 async def cb_main_menu(callback: CallbackQuery, bot: Bot, state: FSMContext) -> None:
     await state.clear()
     u = callback.from_user
+    if not rules_accepted(u.id):
+        await callback.answer("Сначала ознакомьтесь с правилами Daruv")
+        await show_rules_screen(bot, u.id, callback)
+        return
     if is_maintenance_blocked(u.id):
         await callback.answer("△ Идут тех. работы", show_alert=True)
         return
@@ -6925,6 +7062,8 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     owner = db.get_user_by_connection(bc_id)
     if not owner:
         return
+    if not await ensure_business_rules(bot, owner["user_id"]):
+        return
 
     owner_id = owner["user_id"]
     chat_id = message.chat.id
@@ -7352,6 +7491,8 @@ async def on_edited_business_message(message: Message, bot: Bot) -> None:
     owner = db.get_user_by_connection(bc_id)
     if not owner:
         return
+    if not await ensure_business_rules(bot, owner["user_id"]):
+        return
 
     owner_id = owner["user_id"]
     chat_id = message.chat.id
@@ -7385,6 +7526,8 @@ async def on_deleted_business_messages(event: BusinessMessagesDeleted, bot: Bot)
     chat_id = event.chat.id
     owner = db.get_user_by_connection(bc_id)
     if not owner:
+        return
+    if not await ensure_business_rules(bot, owner["user_id"]):
         return
 
     owner_id = owner["user_id"]
