@@ -7057,9 +7057,76 @@ async def _capture_business_media_early(
 
 
 REPLY_MEDIA_NOTICES: dict[tuple, float] = {}
+MEDIA_PERMISSION_REQUESTS: dict[str, tuple[int, str, int, float]] = {}
+MEDIA_PERMISSION_COOLDOWN: dict[tuple[int, int], float] = {}
+MEDIA_PERMISSION_TTL = 600
+MEDIA_PERMISSION_INTERVAL = 1800
 
 
-async def _reply_media_notice(bot: Bot, owner_id: int, source: Message, reason: str) -> None:
+def _prune_media_permission_requests(now: float) -> None:
+    for token, request in list(MEDIA_PERMISSION_REQUESTS.items()):
+        if request[3] <= now:
+            MEDIA_PERMISSION_REQUESTS.pop(token, None)
+    for key, until in list(MEDIA_PERMISSION_COOLDOWN.items()):
+        if until <= now:
+            MEDIA_PERMISSION_COOLDOWN.pop(key, None)
+
+
+@router.callback_query(F.data.startswith("media:permission:"))
+async def cb_media_permission(callback: CallbackQuery, bot: Bot) -> None:
+    """Ask the sender for a new, ordinary photo with explicit permission."""
+    now = time.monotonic()
+    _prune_media_permission_requests(now)
+    token = callback.data.rsplit(":", 1)[-1]
+    request = MEDIA_PERMISSION_REQUESTS.get(token)
+    if not request:
+        await callback.answer("Запрос устарел. Ответьте на фотографию заново.", show_alert=True)
+        return
+    owner_id, bc_id, chat_id, _expires = request
+    if (callback.from_user.id != owner_id or not callback.message
+            or callback.message.chat.type != "private" or callback.message.chat.id != owner_id):
+        await callback.answer("Запрос недоступен.", show_alert=True)
+        return
+    owner = db.get_user_by_connection(bc_id)
+    if (not owner or owner["user_id"] != owner_id
+            or not rules_accepted(owner_id) or not db.has_plus(owner_id)
+            or is_maintenance_blocked(owner_id)):
+        await callback.answer("Проверьте подключение, правила и Daruv Plus.", show_alert=True)
+        return
+    if db.get_mute(owner_id, chat_id):
+        await callback.answer("Сначала снимите мут с собеседника.", show_alert=True)
+        return
+    key = (owner_id, chat_id)
+    if key in MEDIA_PERMISSION_COOLDOWN:
+        await callback.answer("Запрос уже отправлялся недавно.", show_alert=True)
+        return
+    # Reserve the one-time token before network I/O; no automatic retries.
+    MEDIA_PERMISSION_REQUESTS.pop(token, None)
+    MEDIA_PERMISSION_COOLDOWN[key] = now + MEDIA_PERMISSION_INTERVAL
+    await callback.answer("Отправляю запрос")
+    try:
+        await bot.send_message(
+            chat_id=chat_id, business_connection_id=bc_id,
+            text=(
+                "◈ Daruv · Запрос разрешения\n\n"
+                "Собеседник просит разрешить сохранение фотографии в его личном чате с ботом Daruv.\n\n"
+                "Если вы согласны, отправьте новую обычную фотографию без таймера с подписью:\n"
+                "Разрешаю сохранить в Daruv\n\n"
+                "Если не согласны, ничего не отправляйте. Исходная защищённая фотография "
+                "не будет сохранена."
+            ),
+        )
+    except Exception:
+        logger.warning("Не удалось отправить запрос разрешения пользователю %s", owner_id)
+        await _pk_dm(bot, owner_id, "Доставка запроса не подтверждена. Проверьте подключение Daruv.")
+        return
+    await _pk_dm(bot, owner_id, "✓ Запрос разрешения отправлен. Новая обычная фотография будет сохранена только с согласия отправителя.")
+
+
+async def _reply_media_notice(
+    bot: Bot, owner_id: int, source: Message, reason: str,
+    *, business_connection_id: Optional[str] = None,
+) -> None:
     """Private, rate-limited feedback; never sends the original media or its contents."""
     messages = {
         "plus": "Сохранение медиа по ответу доступно с Daruv Plus.",
@@ -7079,10 +7146,30 @@ async def _reply_media_notice(bot: Bot, owner_id: int, source: Message, reason: 
     if key in REPLY_MEDIA_NOTICES:
         return
     REPLY_MEDIA_NOTICES[key] = now
+    kb = None
+    token = None
+    sender = source.from_user
+    ctype, _file_id = _get_business_media(source)
+    if (reason in ("protected", "blocked") and business_connection_id
+            and (ctype == "photo" or (reason == "protected" and ctype == "other"))
+            and source.chat.type == "private" and source.chat.id != owner_id
+            and sender and not sender.is_bot and sender.id == source.chat.id
+            and not getattr(source, "forward_origin", None)
+            and db.has_plus(owner_id) and rules_accepted(owner_id)):
+        _prune_media_permission_requests(now)
+        token = secrets.token_urlsafe(18)
+        MEDIA_PERMISSION_REQUESTS[token] = (
+            owner_id, business_connection_id, source.chat.id, now + MEDIA_PERMISSION_TTL,
+        )
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [styled_btn("Запросить разрешение", style="primary", callback_data=f"media:permission:{token}")]
+        ])
     try:
-        await bot.send_message(owner_id, "◈ Daruv · Сохранение медиа\n\n" + text)
+        await bot.send_message(owner_id, "◈ Daruv · Сохранение медиа\n\n" + text, reply_markup=kb)
     except Exception:
         REPLY_MEDIA_NOTICES.pop(key, None)
+        if token:
+            MEDIA_PERMISSION_REQUESTS.pop(token, None)
         logger.warning("Не удалось отправить статус сохранения пользователю %s", owner_id)
 
 
@@ -7097,13 +7184,13 @@ async def auto_save_replied_media(
     if ctype == "text":
         return
     if rep.has_protected_content:
-        await _reply_media_notice(bot, owner_id, rep, "protected")
+        await _reply_media_notice(bot, owner_id, rep, "protected", business_connection_id=message.business_connection_id)
         return
     if not file_id:
         await _reply_media_notice(bot, owner_id, rep, "unavailable")
         return
     if not media_save_allowed(rep, owner_id):
-        await _reply_media_notice(bot, owner_id, rep, "blocked")
+        await _reply_media_notice(bot, owner_id, rep, "blocked", business_connection_id=message.business_connection_id)
         return
     if not db.has_plus(owner_id):
         await _reply_media_notice(bot, owner_id, rep, "plus")
