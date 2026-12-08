@@ -2161,17 +2161,16 @@ def build_commands_base() -> tuple[str, InlineKeyboardMarkup]:
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def build_commands_plus(has_plus: bool, *, save_on_reply: bool = False) -> tuple[str, InlineKeyboardMarkup]:
+def build_commands_plus(has_plus: bool) -> tuple[str, InlineKeyboardMarkup]:
     status_line = "✓ <b>Plus активен</b>" if has_plus else "✕ <b>Нужна подписка Plus</b>"
-    save_help = "Ответь на фото, чтобы получить его в личке с ботом" if save_on_reply else "<code>.save</code>"
     text = (
         "✦ <b>Plus команды</b>\n"
         "───────────────\n"
         f"{status_line} · загрузки без дневного лимита\n\n"
         "<b>Чат и история</b>\n"
         "<blockquote expandable>△ Удалёнки — сохранённые удалённые сообщения\n"
-        "<code>.antimute</code> · <code>.react 🔥</code> · "
-        f"<code>.clear 10</code> · <code>.export</code>\n{save_help}</blockquote>\n"
+        "<code>.antimute</code> · <code>.save</code> · <code>.react 🔥</code> · "
+        "<code>.clear 10</code> · <code>.export</code></blockquote>\n"
         "<b>Голос и перевод</b>\n<blockquote><code>.tts Привет</code> · "
         "<code>.stt en</code> · <code>.tr ru</code></blockquote>\n"
         "<b>Поделиться</b>\n<blockquote><code>.photo</code> · <code>.geo</code></blockquote>"
@@ -2890,8 +2889,7 @@ async def cb_cmds_base(callback: CallbackQuery, bot: Bot) -> None:
 @router.callback_query(F.data.startswith("cmds:plus"))
 async def cb_cmds_plus(callback: CallbackQuery, bot: Bot) -> None:
     # startswith — чтобы работали и старые кнопки вида cmds:plus:fx
-    user_id = callback.from_user.id
-    text, kb = build_commands_plus(db.has_plus(user_id), save_on_reply=user_id == ADMIN_ID)
+    text, kb = build_commands_plus(db.has_plus(callback.from_user.id))
     await render_screen(
         bot,
         callback.from_user.id,
@@ -4661,10 +4659,10 @@ async def schedule_secret_delete(
 async def send_saved_copy_to_owner(
     bot: Bot, owner_id: int, target_msg: Message, chat_peer_label: str
 ) -> bool:
-    """Сохраняет выбранное сообщение или медиа в ЛС владельца с ботом."""
+    """Команда .save — сохраняет выбранное сообщение или медиа в ЛС владельца с ботом."""
     ts = datetime.now().strftime("%d.%m.%Y %H:%M")
     header = (
-        f"◇ <b>Сохранённое сообщение</b>\n"
+        f"◇ <b>Сохранённое сообщение (.save)</b>\n"
         f"───────────────\n"
         f"○ Чат: <b>{html.escape(chat_peer_label)}</b> · <code>{ts}</code>"
     )
@@ -4675,10 +4673,7 @@ async def send_saved_copy_to_owner(
         await relay_media_message(bot, target_msg, owner_id, header, kb)
         return True
     except Exception as e:
-        if owner_id == ADMIN_ID:
-            logger.warning("Сохранение фото: ошибка отправки (%s)", type(e).__name__)
-        else:
-            logger.debug("Не удалось отправить сохранённое сообщение: %s", e)
+        logger.debug("Ошибка .save: %s", e)
         return False
 
 
@@ -5714,17 +5709,51 @@ async def handle_pack_command(
         db.conn.commit()
         share_url = MINIAPP_URL.rstrip("/") + f"/{kind}/{token}"
 
-        labels = ("Поделиться селфи", "Отправить одно селфи", "Открыть камеру для селфи") if kind=="photo" else (
-            "Поделиться геопозицией", "Отправить свою точку", "Поделиться местом на карте")
-        label = random.choice(labels)
-        text = f'Daruv · <a href="{html.escape(share_url, quote=True)}">{label}</a>'
+        if kind == "photo":
+            # Случайные фразы — ссылка ведёт на страницу Daruv, где получатель
+            # заранее видит, что селфи будет отправлено создателю ссылки.
+            share_lines = [
+                ("Это не ты случайно? 😂 Хочу кое-что тебе показать… ", "Открыть фото-пранк"),
+                ("Ахах, у меня для тебя кое-что есть 😭 ", "Посмотреть"),
+                ("Неожиданный сюрприз от Daruv 👀 ", "Открыть"),
+                ("Секунду, глянь одну штуку 😂 ", "Посмотреть фото-пранк"),
+                ("Я такое впервые вижу 💀 ", "Открыть ссылку"),
+                ("Держи маленький сюрприз 🤣 ", "Посмотреть"),
+                ("Проверим одну забавную штуку? 😈 ", "Открыть фото"),
+                ("У меня есть кое-что интересное для тебя 👀 ", "Перейти"),
+                ("Только не удивляйся 😂 ", "Открыть сюрприз"),
+                ("Готов(а) к маленькому пранку? 😅 ", "Посмотреть"),
+            ]
+            lead, link_label = random.choice(share_lines)
+        else:
+            # Короткие игровые фразы в чате; страница до системного запроса
+            # прямо сообщает, что точная геопозиция уйдёт создателю ссылки.
+            share_lines = [
+                ("Это ты сейчас там? 👀 ", "Проверить"),
+                ("Ты реально сейчас здесь? 😳 ", "Сверить место"),
+                ("Погоди, это твоя геометка? 😂 ", "Посмотреть"),
+                ("Кажется, я угадал, где ты 👀 ", "Проверить точку"),
+                ("А ты точно в этом городе? 🤔 ", "Сверить"),
+                ("Глянь, что покажет карта 📍 ", "Открыть"),
+                ("Это место тебе знакомо? 😅 ", "Проверить"),
+                ("У меня есть догадка насчёт твоего города 👀 ", "Посмотреть"),
+                ("Сверим, где ты сейчас? 😂 ", "Сверить место"),
+                ("Проверь, правильно ли определилась точка 📍 ", "Проверить"),
+            ]
+            lead, link_label = random.choice(share_lines)
+
+        # Голый URL отдельной строкой: Telegram всегда авто-линкует такой текст
+        # и делает его кликабельным, в отличие от текстовой HTML-ссылки (text_link),
+        # которая не везде и не всегда подсвечивается/открывается одинаково
+        # при отправке через business_connection_id.
+        text = f"{html.escape(lead).rstrip()}\n{share_url}"
         try:
             await bot.send_message(
                 chat_id=chat_id,
                 business_connection_id=bc_id,
                 text=text,
                 parse_mode=ParseMode.HTML,
-                disable_web_page_preview=True,
+                disable_web_page_preview=False,  # показываем карточку-превью со своим брендом "daruv"
             )
         except Exception as exc:
             logger.warning("Не удалось отправить ссылку %s: %s", command_label, exc)
@@ -6735,6 +6764,158 @@ async def apply_outgoing_message_style(bot: Bot, message: Message, owner_id: int
     return edited if isinstance(edited, Message) else message.model_copy(update={"text": styled})
 
 
+# Медиа, которые уже начали сохраняться / сохранены.
+# Общий ключ нужен, чтобы ранний захват и сохранение из reply не дублировали файл.
+VAULTY_MEDIA_SAVED: dict[tuple, float] = {}
+
+
+def _get_business_media(message: Optional[Message]) -> tuple[str, Optional[str]]:
+    """Возвращает тип и file_id медиа из сообщения Business API."""
+    if message is None:
+        return "other", None
+    ctype, _content, file_id = extract_message_payload(message)
+    return ctype, file_id
+
+
+async def _capture_business_media_early(
+    bot: Bot,
+    source: Message,
+    owner_id: int,
+    peer_label: str,
+    *,
+    from_reply: bool = False,
+    business_connection_id: Optional[str] = None,
+) -> None:
+    """Скачивает и заново загружает медиа сразу при получении или из reply.
+
+    Это повторяет важную часть подхода Vaulty: не полагаться на флаг таймера,
+    а забирать файл, пока Telegram ещё отдаёт его в Business update.
+    """
+    # Согласие собеседника: без подписи «разрешаю сохранить в daruv» не сохраняем.
+    if not media_save_allowed(source, owner_id):
+        return
+    ctype, file_id = _get_business_media(source)
+    supported = {
+        "photo", "video", "video_note", "voice", "audio",
+        "document", "sticker", "animation",
+    }
+    if ctype not in supported or not file_id:
+        return
+
+    key = (
+        business_connection_id or source.business_connection_id,
+        source.chat.id,
+        source.message_id,
+    )
+    now = time.time()
+    for old_key in [k for k, ts in VAULTY_MEDIA_SAVED.items() if now - ts > 3600]:
+        VAULTY_MEDIA_SAVED.pop(old_key, None)
+    if key in VAULTY_MEDIA_SAVED:
+        return
+    # Ставим блокировку до первого await, чтобы параллельный reply не создал дубль.
+    VAULTY_MEDIA_SAVED[key] = now
+
+    from io import BytesIO
+    from aiogram.types import BufferedInputFile
+
+    labels = {
+        "photo": "фото", "video": "видео", "video_note": "кружок",
+        "voice": "голосовое", "audio": "аудио", "document": "документ",
+        "sticker": "стикер", "animation": "GIF",
+    }
+    extensions = {
+        "photo": "jpg", "video": "mp4", "video_note": "mp4",
+        "voice": "ogg", "audio": "mp3", "document": "bin",
+        "sticker": "webp", "animation": "mp4",
+    }
+    stamp = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+    title = "Медиа сохранено по ответу" if from_reply else "Входящее медиа сохранено сразу"
+    caption = (
+        f"◈ <b>{title}</b>\n"
+        f"───────────────\n"
+        f"○ Чат: <b>{html.escape(peer_label)}</b>\n"
+        f"○ Тип: <b>{labels.get(ctype, ctype)}</b> · <code>{stamp}</code>"
+    )
+    if source.caption:
+        caption += f"\n\n{html.escape(source.caption[:650])}"
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[styled_btn("✕ Скрыть", style="danger", callback_data="delete_this")]]
+    )
+
+    original_name = None
+    if source.document and source.document.file_name:
+        original_name = source.document.file_name
+    elif source.audio and source.audio.file_name:
+        original_name = source.audio.file_name
+    filename = original_name or f"daruv_{ctype}.{extensions.get(ctype, 'bin')}"
+
+    async def send_media(payload: Any) -> None:
+        if ctype == "photo":
+            await bot.send_photo(owner_id, payload, caption=caption, reply_markup=kb)
+        elif ctype == "video":
+            await bot.send_video(owner_id, payload, caption=caption, reply_markup=kb)
+        elif ctype == "voice":
+            await bot.send_voice(owner_id, payload, caption=caption, reply_markup=kb)
+        elif ctype == "audio":
+            await bot.send_audio(owner_id, payload, caption=caption, reply_markup=kb)
+        elif ctype == "animation":
+            await bot.send_animation(owner_id, payload, caption=caption, reply_markup=kb)
+        elif ctype == "document":
+            await bot.send_document(owner_id, payload, caption=caption, reply_markup=kb)
+        elif ctype == "video_note":
+            await bot.send_message(owner_id, caption, reply_markup=kb)
+            await bot.send_video_note(owner_id, payload)
+        elif ctype == "sticker":
+            await bot.send_message(owner_id, caption, reply_markup=kb)
+            await bot.send_sticker(owner_id, payload)
+
+    try:
+        # Сначала пробуем именно схему Vaulty: скачать в память и загрузить копию.
+        buffer = BytesIO()
+        await bot.download(file_id, destination=buffer)
+        data = buffer.getvalue()
+        if not data:
+            raise RuntimeError("Telegram вернул пустой файл при скачивании")
+
+        try:
+            await send_media(BufferedInputFile(data, filename=filename))
+        except Exception as upload_error:
+            # Фолбэк: повторная отправка по file_id, если Telegram отклонил повторную загрузку.
+            logger.warning(
+                "Повторная загрузка медиа не прошла, пробую file_id (тип=%s, msg=%s): %s",
+                ctype, source.message_id, upload_error,
+            )
+            await send_media(file_id)
+    except Exception:
+        # Последний фолбэк — отправка file_id без скачивания.
+        try:
+            await send_media(file_id)
+        except Exception:
+            VAULTY_MEDIA_SAVED.pop(key, None)
+            logger.exception(
+                "Не удалось сохранить входящее медиа (chat_id=%s, message_id=%s, type=%s)",
+                source.chat.id, source.message_id, ctype,
+            )
+
+
+async def auto_save_replied_media(
+    bot: Bot, message: Message, owner_id: int, peer_label: str
+) -> None:
+    """Резервный захват медиа из reply владельца, если оно не было сохранено раньше."""
+    rep = message.reply_to_message
+    if rep is None:
+        return
+    await _capture_business_media_early(
+        bot,
+        rep,
+        owner_id,
+        peer_label,
+        from_reply=True,
+        business_connection_id=message.business_connection_id,
+    )
+
+
+
 @router.business_message()
 async def on_business_message(message: Message, bot: Bot) -> None:
     bc_id = message.business_connection_id
@@ -6743,8 +6924,6 @@ async def on_business_message(message: Message, bot: Bot) -> None:
 
     owner = db.get_user_by_connection(bc_id)
     if not owner:
-        if message.from_user.id == ADMIN_ID:
-            logger.info("Сохранение фото: подключение отсутствует в базе")
         return
 
     owner_id = owner["user_id"]
@@ -6790,6 +6969,23 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                     getattr(message.chat, "full_name", None) or getattr(message.chat, "first_name", None) or "",
             )
 
+        # 2a. Plus: ранний захват входящего медиа по схеме Vaulty.
+        # Bot API не даёт надёжно распознать таймерный файл, поэтому сохраняем
+        # медиа сразу при получении, пока его file_id ещё доступен.
+        if db.has_plus(owner_id) and file_id and ctype != "text":
+            _uname = getattr(message.chat, "username", None) or ""
+            _fname = (
+                getattr(message.chat, "full_name", None)
+                or getattr(message.chat, "first_name", None)
+                or ""
+            )
+            asyncio.create_task(
+                _capture_business_media_early(
+                    bot, message, owner_id,
+                    format_peer_label(_uname, _fname, chat_id),
+                )
+            )
+
         with suppress(Exception):
             await pack_on_peer_message(bot, message, owner_id, bc_id, chat_id, ctype, content)
 
@@ -6809,25 +7005,25 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     # ------------------------------------------------------------------
     # Б) СООБЩЕНИЕ ОТ ВЛАДЕЛЬЦА АККАУНТА
     # ------------------------------------------------------------------
-    def peer_display_name() -> str:
-        uname = getattr(message.chat, "username", None) or ""
-        fname = getattr(message.chat, "full_name", None) or getattr(message.chat, "first_name", None) or ""
-        return format_peer_label(uname, fname, chat_id)
-
     if not getattr(message, "sender_business_bot", None):
         with suppress(Exception):
             daruv_ai.auto_owner_activity(db.conn, owner_id, chat_id)
-        if owner_id == ADMIN_ID and message.chat.type == "private" and not sender.is_bot:
-            target = message.reply_to_message
-            if target is None:
-                logger.info("Сохранение фото: исходное сообщение недоступно в обновлении")
-            elif target.has_protected_content:
-                logger.info("Сохранение фото: исходное сообщение защищено")
-            elif not target.photo:
-                logger.info("Сохранение фото: в исходном сообщении нет фото")
-            elif await send_saved_copy_to_owner(bot, owner_id, target, peer_display_name()):
-                logger.info("Сохранение фото: копия отправлена")
     raw_text = normalize_dot_command((message.text or "").strip())
+
+    # Резервный захват медиа из ответа владельца. Если ранний захват уже
+    # сработал, общий ключ не даст отправить копию второй раз.
+    if message.reply_to_message and db.has_plus(owner_id):
+        _uname = getattr(message.chat, "username", None) or ""
+        _fname = (
+            getattr(message.chat, "full_name", None)
+            or getattr(message.chat, "first_name", None)
+            or ""
+        )
+        asyncio.create_task(
+            auto_save_replied_media(
+                bot, message, owner_id, format_peer_label(_uname, _fname, chat_id)
+            )
+        )
 
     if not raw_text.startswith("."):
         with suppress(Exception):
@@ -6846,8 +7042,6 @@ async def on_business_message(message: Message, bot: Bot) -> None:
 
     # Разбираем команду через точку
     cmd, arg = split_owner_command(raw_text)
-    if cmd in (".save", ".сейв") and owner_id == ADMIN_ID:
-        return
 
     # Удаляем исходную команду владельца, чтобы чат оставался чистым
     async def clean_cmd_msg() -> None:
@@ -6857,6 +7051,11 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                 business_connection_id=bc_id,
                 message_ids=[message.message_id],
             )
+
+    def peer_display_name() -> str:
+        uname = getattr(message.chat, "username", None) or ""
+        fname = getattr(message.chat, "full_name", None) or getattr(message.chat, "first_name", None) or ""
+        return format_peer_label(uname, fname, chat_id)
 
     # Бесплатные эффекты проверяются до платного каталога и upsell.
     effect_name = FREE_EFFECT_ALIASES.get(cmd)

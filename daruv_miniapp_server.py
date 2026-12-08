@@ -354,6 +354,68 @@ html,body{background:#111418;min-height:100%;overscroll-behavior-x:none}
 .msgs{max-width:620px;width:100%;margin:auto;box-sizing:border-box;gap:7px}.msgs .b{max-width:85%;overflow-wrap:anywhere;box-shadow:none}
 .msgs .in{border-radius:18px 18px 18px 7px}.msgs .out{border-radius:18px 18px 7px 18px}
 .shell{touch-action:pan-y}
+
+/* ============================================================================
+   ПРЕМИУМ-МИНИМАЛИЗМ: чистые плоскости + аккуратная глубина вместо неона.
+   Один акцент, мягкий свет вместо цветных пятен, настоящие тени вместо глянца.
+   Переопределяет только цвет/тень/фон — разметка, классы и JS не меняются.
+   ============================================================================ */
+:root{
+  --line:rgba(244,247,249,.08);--line2:rgba(244,247,249,.14);
+  --surf:rgba(255,255,255,.045);--surf2:rgba(255,255,255,.075);
+  --pink:#ff5e86;--pink-deep:#c2185b;--pink2:#ff8aa8;
+  --e1:0 1px 1px rgba(0,0,0,.3),0 10px 24px -10px rgba(0,0,0,.55);
+  --e2:0 2px 2px rgba(0,0,0,.35),0 18px 40px -16px rgba(0,0,0,.65);
+  --glow:0 10px 26px -8px rgba(194,24,91,.55)
+}
+html,body{background:#0a0b0e}
+.aurora{background:radial-gradient(90% 55% at 50% -8%,#1c2128 0%,#0e1114 48%,#0a0b0e 100%);overflow:hidden}
+.aurora i{filter:blur(2px)}
+.aurora i:nth-child(1){width:460px;height:460px;background:radial-gradient(circle,rgba(255,94,134,.1),rgba(255,94,134,0) 70%);left:calc(50% - 230px);top:-200px}
+.aurora i:nth-child(2){width:420px;height:420px;background:radial-gradient(circle,rgba(255,255,255,.035),transparent 70%);right:-220px;bottom:-200px}
+.glass{background:linear-gradient(175deg,var(--surf2),var(--surf) 60%);border:1px solid var(--line);box-shadow:var(--e1);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.seg{background:rgba(0,0,0,.22);border:1px solid var(--line)}
+.seg button.on{background:#fff;color:#14171b;box-shadow:0 6px 16px -6px rgba(0,0,0,.5)}
+.seg button.on.pl{background:linear-gradient(180deg,var(--pink),var(--pink-deep));color:#fff;box-shadow:var(--glow)}
+.seg .finger-target{background:var(--line2);box-shadow:none}
+.ic{background:var(--surf2);border:1px solid var(--line)}
+.ic.pl{background:linear-gradient(160deg,var(--pink),var(--pink-deep));border-color:transparent;box-shadow:0 6px 16px -6px rgba(194,24,91,.55)}
+.av{box-shadow:inset 0 0 0 1px var(--line2),0 4px 10px -4px rgba(0,0,0,.5)}
+.btn,.btn.sm{background:linear-gradient(170deg,var(--pink),var(--pink-deep));border:1px solid rgba(255,255,255,.14);box-shadow:var(--glow);color:#fff}
+.btn:active{box-shadow:0 6px 16px -8px rgba(194,24,91,.5)}
+.btn.ghost,.sheet-done{background:var(--surf2);border:1px solid var(--line2);box-shadow:none;color:var(--t)}
+.btn.white{background:linear-gradient(180deg,#fff,#eef0f2);color:#14171b;border:none;box-shadow:var(--e1)}
+.pf .av{box-shadow:0 0 0 3px rgba(255,255,255,.08),var(--e2)}
+.bar{background:rgba(0,0,0,.3)}
+.bar i{background:linear-gradient(90deg,var(--pink-deep),var(--pink));box-shadow:0 0 14px -2px rgba(255,94,134,.55)}
+.tabs{background:linear-gradient(175deg,rgba(22,25,30,.92),rgba(14,16,20,.92));border:1px solid var(--line);box-shadow:0 20px 48px -16px rgba(0,0,0,.7);backdrop-filter:blur(26px) saturate(150%);-webkit-backdrop-filter:blur(26px) saturate(150%)}
+.tabs .ind{background:linear-gradient(170deg,var(--pink),var(--pink-deep));box-shadow:0 8px 20px -8px rgba(194,24,91,.65)}
+.tabs .ind:before{display:none}
+.tabs.tracking .ind{box-shadow:0 8px 20px -8px rgba(194,24,91,.65);scale:1.015}
+.b.out{background:linear-gradient(165deg,var(--pink),var(--pink-deep));border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 16px -8px rgba(194,24,91,.4)}
+.b.in{background:var(--surf2);border:1px solid var(--line)}
+.toast{background:rgba(20,23,27,.92);border:1px solid var(--line2);box-shadow:var(--e2);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.sheet{background:linear-gradient(185deg,#1a1d22,#101216)!important;border-top:1px solid var(--line2);box-shadow:0 -20px 50px -14px rgba(0,0,0,.7)}
+.plan.hit{border-color:var(--pink);box-shadow:0 0 0 1px rgba(255,94,134,.3),var(--e1)}
+.mus{background:var(--surf2);border:1px solid var(--line);box-shadow:var(--e1)}
+.quick-icon{background:var(--surf2);border:1px solid var(--line);color:var(--pink2)}
+#home-auto textarea{background:rgba(0,0,0,.25);border:1px solid var(--line);box-shadow:inset 0 2px 6px rgba(0,0,0,.3)}
+.auto-panel .inp,.auto-panel textarea,.auto-panel select{background:rgba(0,0,0,.25);border-color:var(--line)}
+.auto-toggle input{background:rgba(0,0,0,.3);border:1px solid var(--line2)}
+.auto-toggle input:after{background:linear-gradient(180deg,#fff,#eef0f2);box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.auto-toggle input:checked{background:linear-gradient(170deg,var(--pink),var(--pink-deep));border-color:transparent}
+.auto-result,.style-result{background:rgba(0,0,0,.22)}
+.style-choice{background:var(--surf);border:1px solid var(--line);box-shadow:var(--e1)}
+.style-choice[aria-pressed=true]{border-color:var(--pink);background:linear-gradient(165deg,rgba(255,94,134,.14),rgba(194,24,91,.06))}
+.style-select-label{color:var(--pink2)}
+.cmd-preview{background:var(--surf);border:1px solid var(--line)}
+.demo-request{background:linear-gradient(165deg,var(--pink),var(--pink-deep));border:1px solid rgba(255,255,255,.14)}
+.demo-result{background:var(--surf2);border:1px solid var(--line)}
+.demo-result svg{color:var(--pink2)}
+.profile-tools .quick-row{background:var(--surf);border:1px solid var(--line)}
+.peer-identity{background:var(--surf);border:1px solid var(--line)}
+.peer-bio{background:var(--surf);border-left:2px solid var(--pink)}
+h1,.pf h2{text-shadow:0 2px 12px rgba(0,0,0,.3)}
 </style></head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i></div>
@@ -516,10 +578,7 @@ function renderCmds(){
   var q=$('q').value.trim().toLowerCase(),out='';
   $('clear-search').classList.toggle('hidden',!q);
   Object.keys(G).forEach(function(g){
-    var items=C.filter(function(c){
-      if(ME&&ME.admin&&c[1]==='.save')return false;
-      return c[0]===g&&(FILT==='plus')===!!c[5]&&(!q||(c[1]+' '+c[2]+' '+c[3]+' '+c[4].join(' ')).toLowerCase().indexOf(q)>-1);
-    });
+    var items=C.filter(function(c){return c[0]===g&&(FILT==='plus')===!!c[5]&&(!q||(c[1]+' '+c[2]+' '+c[3]+' '+c[4].join(' ')).toLowerCase().indexOf(q)>-1)});
     if(!items.length)return;
     out+='<div class="gt"><span>'+esc(G[g])+'</span><b>'+items.length+'</b></div>';
     items.forEach(function(c){var pl=!!c[5],id=c[1],cmd=id.split(' ')[0],open=OPEN===id,domid='detail-'+cmd.slice(1);
@@ -598,7 +657,7 @@ async function openPeer(id){
 function closeChat(){CHAT_REQUEST++;$('view').classList.remove('on');$('adm').classList.remove('on');$('view').setAttribute('aria-hidden','true');$('adm').setAttribute('aria-hidden','true');$('tabs').classList.remove('hide');$('tabs').inert=false;$('shell').inert=false;$('mus').inert=false;try{tg.BackButton.hide()}catch(e){}var b=document.querySelector('#tabs button.on');if(b)b.focus()}
 
 /* Profile, plans and Telegram Stars payment. */
-function loadMe(){return api('/api/me').then(function(d){if(ME&&ME.plus&&d.plus&&ME.plus.state!==d.plus.state){CHAT_EPOCH++;CHAT_FETCH=null;CHAT_LOADED=0;CHATS=null;recentThreads.clear();$('chats').innerHTML=''}ME=d;musSetup(d.music);renderMe();if(d.admin)renderCmds();syncPrefs();if(!CHAT_FETCH&&!CHAT_LOADED&&d.plus&&d.plus.state!=='none')loadChats()}).catch(function(){var u=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user;ME=u?{name:u.first_name,username:u.username,photo:u.photo_url,id:u.id,plus:{state:'none'},offline:true}:null;renderMe()})}
+function loadMe(){return api('/api/me').then(function(d){if(ME&&ME.plus&&d.plus&&ME.plus.state!==d.plus.state){CHAT_EPOCH++;CHAT_FETCH=null;CHAT_LOADED=0;CHATS=null;recentThreads.clear();$('chats').innerHTML=''}ME=d;musSetup(d.music);renderMe();syncPrefs();if(!CHAT_FETCH&&!CHAT_LOADED&&d.plus&&d.plus.state!=='none')loadChats()}).catch(function(){var u=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user;ME=u?{name:u.first_name,username:u.username,photo:u.photo_url,id:u.id,plus:{state:'none'},offline:true}:null;renderMe()})}
 function renderMe(){
   var d=ME;if(!d){$('me').innerHTML=empty('signal','Открой через Telegram','Твой профиль и подписка доступны в Mini App внутри бота.');return}
   var p=d.plus||{state:'none'},nm=d.name||'Пользователь',pill,big,mut,pc=0,btn;
@@ -880,6 +939,16 @@ SHARE_PAGE_HTML: str = r"""<!doctype html>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--t);-webkit-font-smoothing:antialiased}body{background:radial-gradient(ellipse at 85% 0,rgba(52,85,101,.33),transparent 58%),radial-gradient(ellipse at 0 75%,rgba(173,32,97,.06),transparent 48%),var(--bg)}button,a{touch-action:manipulation}button{font:inherit;cursor:pointer}button:disabled{opacity:.5;cursor:wait}button:focus-visible,a:focus-visible{outline:2px solid #ffc4df;outline-offset:4px}.hidden{display:none!important}.shell{max-width:480px;margin:auto;padding:calc(25px + var(--st)) 22px calc(30px + var(--sb))}.brand{display:flex;align-items:center;justify-content:space-between;margin-bottom:32px}.wordmark{display:flex;align-items:center;gap:8px;font-size:23px;font-weight:650;letter-spacing:-.8px}.wordmark:before{content:"";width:8px;height:8px;border-radius:50%;background:#ff4794;box-shadow:inset 0 1px 2px #ffd6e8,0 0 16px #ff2f874f}.brand img{width:63px;height:63px;object-fit:contain;filter:drop-shadow(0 6px 12px #0006)}.eyebrow{font-size:10px;font-weight:700;letter-spacing:.17em;text-transform:uppercase;color:#92a7b5;margin-bottom:11px}h1{font-size:34px;line-height:1.13;font-weight:650;letter-spacing:-1.1px;margin:0 0 24px}.card{padding:24px;border-radius:29px;border:1px solid var(--line);background:linear-gradient(145deg,#24323c,#121f28 70%);box-shadow:inset 0 1px 0 #f4fbff26,inset 0 -1px 0 #0003,0 15px 40px #0003}.icon{width:48px;height:48px;display:grid;place-items:center;border-radius:17px;border:1px solid #d5ecfa26;background:linear-gradient(135deg,#d2e8f124,#596c770c);color:#ccdae3;margin-bottom:20px;box-shadow:inset 0 1px 0 #fff2}svg{vertical-align:middle;flex-shrink:0}.intro{font-size:15px;line-height:1.6;margin:0 0 15px;color:#e0e9ef}.intro strong{font-weight:600;color:#fff}.privacy{display:flex;align-items:flex-start;gap:8px;padding:13px;border:1px solid rgba(140,193,177,.15);border-radius:15px;background:rgba(84,135,118,.05);color:#acbdc8;font-size:12px;line-height:1.55}.privacy svg{margin-top:2px;color:#9ebdaf}.status{font-size:12px;line-height:1.6;color:var(--mut);margin:18px 0;min-height:19px}.status.ok{color:#9ed6c0}.status.error{color:#efb0c5}.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:50px;padding:12px 15px;border:1px solid #ffa7ce61;border-radius:17px;color:#fff;font-size:14px;font-weight:600;background:linear-gradient(155deg,#f35699,#d82775 52%,#af185b);box-shadow:inset 0 1px 0 #ffffff4a,0 7px 18px #d119672b;margin-top:10px}.btn:active{transform:scale(.985)}.btn.ghost{color:#d7e1e8;border-color:#cfe4f324;background:linear-gradient(145deg,#a4c5db1a,#536f820d);box-shadow:inset 0 1px 0 #ffffff1a}.btn.plain{background:transparent;box-shadow:none;border-color:transparent;color:#9dafbc;min-height:43px}.preview{width:100%;aspect-ratio:3/4;max-height:420px;object-fit:contain;border-radius:20px;border:1px solid var(--line);background:#080e13;margin:0 0 12px;display:block}.feed{object-fit:cover;transform:scaleX(-1)}.coords{padding:18px;border:1px solid var(--line);border-radius:19px;margin-bottom:15px;background:#a0c8e20a}.coords b{display:block;font:500 17px ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:-.2px;color:#e5eff5;margin:6px 0}.coords span{color:#97aebb;font-size:11px;line-height:1.6}.map{display:inline-flex;align-items:center;gap:5px;color:#d4a0ba;font-size:12px;text-decoration:none;padding:7px 0;margin-top:7px}.caption{font-size:11px;line-height:1.5;color:#94a9b8;margin:0 0 15px}.foot{padding:25px 0 0;text-align:center;color:#647b89;font-size:9px;letter-spacing:.13em}.actions .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.actions .row .btn{font-size:12px;min-height:45px;padding:9px}.success{border-color:rgba(116,213,175,.22)}
 @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card{background:linear-gradient(145deg,rgba(110,135,149,.17),rgba(35,51,61,.19) 50%,rgba(19,31,39,.33));-webkit-backdrop-filter:blur(24px) saturate(145%);backdrop-filter:blur(24px) saturate(145%)}}
 @media(max-width:360px){.shell{padding-left:16px;padding-right:16px}.card{padding:20px}h1{font-size:30px}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}@media(prefers-contrast:more){:root{--mut:#d2e0e9;--line:#d0e8fa66}.card{background:#19262f!important}.caption,.privacy,.status{color:#d2e0e9}}
+/* Премиум-минимализм: единый акцент и мягкая глубина вместо неонового свечения. */
+:root{--surf:rgba(255,255,255,.045);--surf2:rgba(255,255,255,.075);--pink:#ff5e86;--pink-deep:#c2185b}
+body{background:radial-gradient(90% 55% at 50% -10%,#1c2128,#0a0b0e 60%)}
+.wordmark:before{background:linear-gradient(170deg,var(--pink),var(--pink-deep));box-shadow:0 0 12px -2px rgba(255,94,134,.6)}
+.card{background:linear-gradient(175deg,var(--surf2),var(--surf) 65%);box-shadow:0 2px 2px rgba(0,0,0,.35),0 18px 40px -16px rgba(0,0,0,.65)}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.card{background:linear-gradient(175deg,var(--surf2),var(--surf) 65%);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}}
+.icon{background:var(--surf2);border-color:var(--line);box-shadow:none}
+.btn{background:linear-gradient(170deg,var(--pink),var(--pink-deep));border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 26px -8px rgba(194,24,91,.55)}
+.btn.ghost{background:var(--surf2);border:1px solid var(--line);box-shadow:none}
+.preview,.coords{background:rgba(0,0,0,.22)}
 </style></head>
 <body><main class="shell">
   <header class="brand"><div class="wordmark">daruv</div><img src="__DARUV_LOGO__" alt="Персонаж Daruv"></header>

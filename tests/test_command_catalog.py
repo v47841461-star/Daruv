@@ -150,7 +150,6 @@ class CommandDispatchTests(unittest.IsolatedAsyncioTestCase):
         handler = AsyncMock()
         upsell = AsyncMock()
         ns.update(
-            ADMIN_ID=999,
             db=SimpleNamespace(get_user_by_connection=lambda _: user, has_plus=lambda _: False),
             handle_free_effect=handler, send_upsell=upsell,
             mark_self_deleted=lambda *_: None,
