@@ -195,7 +195,7 @@ BACKUP_RETENTION_COUNT: int = 30
 ALLOW_NEW_DATABASE: bool = os.getenv("DARUV_ALLOW_NEW_DATABASE", "0") == "1"
 
 # Нативная глубокая ссылка на раздел настроек Telegram (работает на iOS, iPadOS, Android и ПК)
-SETTINGS_URL: str = "tg://settings/business"
+SETTINGS_URL: str = "tg://settings/edit"
 
 # Ссылка на Mini App (HTTPS-домен хостинга, где запущен daruv_miniapp_server.py).
 # Задаётся переменной окружения MINIAPP_URL, например: https://your-domain.com
@@ -2001,7 +2001,7 @@ def build_sub_gate_screen(missing: list[dict[str, str]]) -> tuple[str, InlineKey
     return text, InlineKeyboardMarkup(inline_keyboard=rows), db.get_screen_photo("sub")
 
 
-RULES_VERSION = 1
+RULES_VERSION = 2
 RULES_TEXT = (
     "◈ <b>DARUV · Правила и конфиденциальность</b>\n"
     "───────────────\n\n"
@@ -2018,7 +2018,7 @@ RULES_TEXT = (
     "Вы отвечаете за свои действия и использование полученных данных. "
     "Принятие правил не заменяет согласие других людей и не снимает обязанностей с Daruv.\n\n"
     "<b>4. Управление данными</b>\n"
-    "Автоматизацию можно отключить в настройках Telegram. "
+    "Автоматизацию можно отключить в Telegram: Настройки → Изм. → Автоматизация чатов. "
     "По вопросам обработки или удаления данных обратитесь в поддержку Daruv.\n\n"
     "<i>Нажимая «Принимаю правила», вы подтверждаете ознакомление с этими условиями.</i>"
 )
@@ -2028,8 +2028,13 @@ def rules_accepted(user_id: int) -> bool:
     return db.get_setting(f"rules:accepted:v{RULES_VERSION}:{user_id}") is not None
 
 
-def build_rules_screen(entry: str = "home") -> tuple[str, InlineKeyboardMarkup]:
+def build_rules_screen(entry: str = "home", *, accepted: bool = False) -> tuple[str, InlineKeyboardMarkup]:
     entry = "shop" if entry == "shop" else "home"
+    if accepted:
+        return RULES_TEXT + "\n\n✓ <b>Правила приняты.</b>", InlineKeyboardMarkup(inline_keyboard=[
+            [styled_btn("◁ Назад", callback_data="menu")],
+            [styled_btn("Поддержка", callback_data="support:start")],
+        ])
     return RULES_TEXT, InlineKeyboardMarkup(inline_keyboard=[
         [styled_btn("✓ Принимаю правила", style="success",
                     callback_data=f"rules:accept:{RULES_VERSION}:{entry}")],
@@ -2041,7 +2046,7 @@ def build_rules_screen(entry: str = "home") -> tuple[str, InlineKeyboardMarkup]:
 async def show_rules_screen(bot: Bot, user_id: int,
                             callback: Optional[CallbackQuery] = None,
                             entry: str = "home") -> None:
-    text, kb = build_rules_screen(entry)
+    text, kb = build_rules_screen(entry, accepted=rules_accepted(user_id))
     await render_screen(bot, user_id, text, kb, callback=callback)
 
 
@@ -2049,12 +2054,20 @@ async def ensure_business_rules(bot: Bot, user_id: int) -> bool:
     if rules_accepted(user_id):
         return True
     key = f"rules:notice:v{RULES_VERSION}:{user_id}"
-    if db.get_setting(key) is None:
-        db.set_setting(key, "1")
-        try:
-            await show_rules_screen(bot, user_id)
-        except Exception:
-            logger.warning("Не удалось отправить правила пользователю %s", user_id)
+    notice = db.get_setting(key)
+    if notice == "sent":
+        return False
+    now = int(time.time())
+    if notice and notice.isdigit() and now - int(notice) < 60:
+        return False
+    # Ограничиваем частоту повторов, но не отмечаем неудачную отправку как доставленную.
+    db.set_setting(key, str(now))
+    try:
+        await show_rules_screen(bot, user_id)
+    except Exception:
+        logger.warning("Не удалось отправить правила пользователю %s", user_id, exc_info=True)
+    else:
+        db.set_setting(key, "sent")
     return False
 
 
@@ -2063,8 +2076,10 @@ def build_onboarding_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Op
     text = (
         f"◈ <b>Подключи {tag}</b>\n"
         f"───────────────\n\n"
-        f"Скопируй <code>{tag}</code>, открой настройки и выбери «Автоматизация чатов» "
-        f"или «Telegram Business → Чат-боты». Вставь имя и подтверди подключение.\n\n"
+        f"1. Скопируй <code>{tag}</code>.\n"
+        f"2. Открой Telegram → Настройки → Изм. (Edit) → Автоматизация чатов.\n"
+        f"3. Вставь имя бота и подтверди подключение.\n\n"
+        f"<i>Если «Автоматизация чатов» уже есть в настройках, открой этот пункт напрямую.</i>\n\n"
         f"Первый час Plus начнётся после подключения."
     ) + trial_card(user_id)
     rows: list[list[InlineKeyboardButton]] = [
@@ -2077,7 +2092,7 @@ def build_onboarding_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Op
         ],
         [
             styled_btn(
-                "Открыть настройки бизнеса",
+                "Открыть настройки · Изм.",
                 style="success",
                 url=SETTINGS_URL,
             )
@@ -2094,6 +2109,7 @@ def build_onboarding_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Op
             [styled_btn("◈ Перейти в меню (Admin)", style="danger", callback_data="menu")]
         )
 
+    rows.append([styled_btn("Правила и конфиденциальность", callback_data="rules:show")])
     rows.append([styled_btn("Не получается подключить",callback_data="feedback:ask")])
     photo_id = db.get_screen_photo("connect")
     return text, InlineKeyboardMarkup(inline_keyboard=rows), photo_id
@@ -2129,6 +2145,7 @@ def build_main_menu(user_id: int) -> tuple[str, InlineKeyboardMarkup, Optional[s
     hide_admin = is_tiktok_mode() and db.get_bool_setting("tiktok_hide_admin", False)
     if user_id == ADMIN_ID and not hide_admin:
         rows.append([styled_btn("◈ Админ меню", callback_data="admin")])
+    rows.append([styled_btn("Правила и конфиденциальность", callback_data="rules:show")])
     rows.extend(miniapp_row())  # всегда в самом низу
 
     photo_id = db.get_screen_photo("menu")
@@ -2173,6 +2190,7 @@ def build_profile_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Optio
                 styled_btn("◁ Меню", callback_data="menu"),
                 styled_btn("○ Поддержка", callback_data="support:start"),
             ],
+            [styled_btn("Правила и конфиденциальность", callback_data="rules:show")],
         ]
     )
     return text, kb, db.get_screen_photo("profile")
@@ -2609,14 +2627,11 @@ async def cmd_rules(message: Message, bot: Bot, state: FSMContext) -> None:
     u = message.from_user
     if not u:
         return
-    if rules_accepted(u.id):
-        await message.answer(RULES_TEXT)
-    else:
-        db.upsert_user(u.id, u.username, u.full_name)
-        await show_rules_screen(bot, u.id)
+    db.upsert_user(u.id, u.username, u.full_name)
+    await show_rules_screen(bot, u.id)
 
 
-@router.callback_query(F.data.startswith(f"rules:accept:{RULES_VERSION}:"))
+@router.callback_query(F.data.startswith("rules:accept:"))
 async def cb_rules_accept(callback: CallbackQuery, bot: Bot, state: FSMContext) -> None:
     await state.clear()
     u = callback.from_user
@@ -2624,6 +2639,10 @@ async def cb_rules_accept(callback: CallbackQuery, bot: Bot, state: FSMContext) 
         await callback.answer("△ Идут тех. работы", show_alert=True)
         return
     db.upsert_user(u.id, u.username, u.full_name)
+    if not callback.data.startswith(f"rules:accept:{RULES_VERSION}:"):
+        await callback.answer("Правила обновлены. Ознакомьтесь с новой версией.")
+        await show_rules_screen(bot, u.id, callback)
+        return
     if not rules_accepted(u.id):
         db.set_setting(f"rules:accepted:v{RULES_VERSION}:{u.id}", str(int(time.time())))
     await callback.answer("✓ Правила приняты")
@@ -2714,7 +2733,7 @@ async def cb_check_connection(callback: CallbackQuery, bot: Bot) -> None:
         await render_screen(bot, u.id, text, kb, photo_id=photo_id, callback=callback)
     else:
         await callback.answer(
-            "○ Бот ещё не подключён.\nОткрой Настройки → Автоматизация чатов и добавь тег бота.",
+            "○ Бот ещё не подключён.\nОткрой Настройки → Изм. (Edit) → Автоматизация чатов и добавь тег бота.",
             show_alert=True,
         )
 
