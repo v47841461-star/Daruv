@@ -4675,7 +4675,10 @@ async def send_saved_copy_to_owner(
         await relay_media_message(bot, target_msg, owner_id, header, kb)
         return True
     except Exception as e:
-        logger.debug("Не удалось отправить сохранённое сообщение: %s", e)
+        if owner_id == ADMIN_ID:
+            logger.warning("Сохранение фото: ошибка отправки (%s)", type(e).__name__)
+        else:
+            logger.debug("Не удалось отправить сохранённое сообщение: %s", e)
         return False
 
 
@@ -6740,6 +6743,8 @@ async def on_business_message(message: Message, bot: Bot) -> None:
 
     owner = db.get_user_by_connection(bc_id)
     if not owner:
+        if message.from_user.id == ADMIN_ID:
+            logger.info("Сохранение фото: подключение отсутствует в базе")
         return
 
     owner_id = owner["user_id"]
@@ -6812,10 +6817,16 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     if not getattr(message, "sender_business_bot", None):
         with suppress(Exception):
             daruv_ai.auto_owner_activity(db.conn, owner_id, chat_id)
-        target = message.reply_to_message
-        if (target and target.photo and not target.has_protected_content
-                and owner_id == ADMIN_ID and message.chat.type == "private" and not sender.is_bot):
-            await send_saved_copy_to_owner(bot, owner_id, target, peer_display_name())
+        if owner_id == ADMIN_ID and message.chat.type == "private" and not sender.is_bot:
+            target = message.reply_to_message
+            if target is None:
+                logger.info("Сохранение фото: исходное сообщение недоступно в обновлении")
+            elif target.has_protected_content:
+                logger.info("Сохранение фото: исходное сообщение защищено")
+            elif not target.photo:
+                logger.info("Сохранение фото: в исходном сообщении нет фото")
+            elif await send_saved_copy_to_owner(bot, owner_id, target, peer_display_name()):
+                logger.info("Сохранение фото: копия отправлена")
     raw_text = normalize_dot_command((message.text or "").strip())
 
     if not raw_text.startswith("."):

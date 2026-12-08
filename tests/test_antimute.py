@@ -110,6 +110,7 @@ def make_fixture(*extra):
 
     async_api = SimpleNamespace(sleep=AsyncMock(), create_task=create_task)
     namespace = {
+        "ADMIN_ID": 999,
         "time": SimpleNamespace(time=lambda: clock.now),
         "asyncio": async_api, "db": db, "logger": Mock(), "suppress": suppress, "re": re,
         "is_self_deleted": lambda *args: False,

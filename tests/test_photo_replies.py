@@ -62,7 +62,7 @@ class PhotoReplyTests(unittest.IsolatedAsyncioTestCase):
     async def test_protected_or_unavailable_photo_is_not_saved(self):
         self.photo.has_protected_content = True
         await self.reply(self.admin_id, target=self.photo)
-        await self.reply(self.admin_id, target=SimpleNamespace(photo=None))
+        await self.reply(self.admin_id, target=SimpleNamespace(photo=None, has_protected_content=False))
         await self.reply(self.admin_id, target=None)
         self.bot.send_photo.assert_not_awaited()
 
@@ -70,3 +70,11 @@ class PhotoReplyTests(unittest.IsolatedAsyncioTestCase):
         await self.reply(self.admin_id, target=None, text=".save")
         self.bot.send_photo.assert_not_awaited()
         self.bot.delete_business_messages.assert_not_awaited()
+
+    async def test_failed_delivery_logs_the_error_type_without_photo_data(self):
+        self.bot.send_photo.side_effect = ValueError("private Telegram payload")
+        await self.reply(self.admin_id, target=self.photo)
+        self.ns["logger"].warning.assert_called_once_with(
+            "Сохранение фото: ошибка отправки (%s)", "ValueError",
+        )
+        self.ns["logger"].info.assert_not_called()
