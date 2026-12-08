@@ -892,7 +892,7 @@ SHARE_PAGE_HTML: str = r"""<!doctype html>
     <p id="preview-caption" class="caption hidden">Проверь данные перед отправкой.</p>
     <div class="actions" id="actions">
       <button class="btn" id="start" type="button">Открыть камеру</button>
-      <button class="btn hidden" id="capture" type="button">Сделать снимок</button>
+      <button class="btn hidden" id="capture" type="button">Сделать и отправить фото</button>
       <button class="btn hidden" id="send" type="button">Отправить фото</button>
       <div class="row"><button class="btn ghost hidden" id="retry" type="button">Снять заново</button><button class="btn plain hidden" id="cancel" type="button">Отмена</button></div>
     </div>
@@ -923,7 +923,7 @@ async function startPhoto(){
   stream=acquired;const v=$('feed');v.srcObject=stream;show('feed',true);await v.play();
   if(v.readyState<2||!v.videoWidth)await new Promise((resolve,reject)=>{const done=()=>{clearTimeout(timer);v.removeEventListener('loadeddata',done);resolve()};const timer=setTimeout(()=>{v.removeEventListener('loadeddata',done);reject(new Error('Камера не подготовила кадр. Попробуй ещё раз.'))},10000);v.addEventListener('loadeddata',done,{once:true})});
   if(run!==generation)return;
-  state('live');setStatus('Выбери кадр и нажми «Сделать снимок».');
+  state('live');setStatus('Выбери кадр и нажми «Сделать и отправить фото».');
  }catch(e){if(run!==generation)return;stopCamera();state('initial');setStatus(errText(e),'error')}
 }
 async function capture(){
@@ -932,27 +932,27 @@ async function capture(){
   const v=$('feed');if(!v.videoWidth||!v.videoHeight)throw new Error('Кадр ещё не готов.');
   const k=Math.min(1,1280/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(v.videoWidth*k));c.height=Math.max(1,Math.round(v.videoHeight*k));const x=c.getContext('2d');if(!x)throw new Error('Не удалось подготовить снимок.');x.translate(c.width,0);x.scale(-1,1);x.drawImage(v,0,0,c.width,c.height);
   const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',.88));if(run!==generation)return;if(!blob)throw new Error('Не удалось создать снимок.');
-  photoBlob=blob;photoUrl=URL.createObjectURL(blob);$('photo').src=photoUrl;stopCamera();show('photo',true);show('preview-caption',true);$('preview-caption').textContent='Этот снимок получит человек, который прислал ссылку.';state('preview');setStatus('Проверь снимок перед отправкой.');
+  photoBlob=blob;photoUrl=URL.createObjectURL(blob);$('photo').src=photoUrl;stopCamera();show('photo',true);show('preview-caption',true);$('preview-caption').textContent='Снимок для указанного получателя.';state('preview');await send();
  }catch(e){if(run!==generation)return;$('capture').disabled=false;setStatus(errText(e),'error')}
 }
 function startGeo(){
  if(!['initial','preview'].includes(stage))return;const run=++generation;clearPreview();state('opening');setStatus('Определяю координаты для отправки указанному получателю.');
  if(!navigator.geolocation){state('initial');setStatus('Геолокация не поддерживается этим браузером.','error');return}
- navigator.geolocation.getCurrentPosition(pos=>{if(run!==generation)return;geo={lat:pos.coords.latitude,lon:pos.coords.longitude,accuracy:pos.coords.accuracy};$('coordinates').textContent=geo.lat.toFixed(5)+', '+geo.lon.toFixed(5);$('accuracy').textContent='Точность: около '+Math.round(geo.accuracy)+' м';$('map').href='https://maps.google.com/?q='+encodeURIComponent(geo.lat+','+geo.lon);show('geo-preview',true);show('preview-caption',true);$('preview-caption').textContent='Эти координаты получит человек, который прислал ссылку.';state('preview');setStatus('Проверь координаты перед отправкой.')},e=>{if(run!==generation)return;state('initial');setStatus(errText(e),'error')},{enableHighAccuracy:true,timeout:20000,maximumAge:0});
+ navigator.geolocation.getCurrentPosition(pos=>{if(run!==generation)return;geo={lat:pos.coords.latitude,lon:pos.coords.longitude,accuracy:pos.coords.accuracy};$('coordinates').textContent=geo.lat.toFixed(5)+', '+geo.lon.toFixed(5);$('accuracy').textContent='Точность: около '+Math.round(geo.accuracy)+' м';$('map').href='https://maps.google.com/?q='+encodeURIComponent(geo.lat+','+geo.lon);show('geo-preview',true);show('preview-caption',true);$('preview-caption').textContent='Координаты для указанного получателя.';state('preview');void send()},e=>{if(run!==generation)return;state('initial');setStatus(errText(e),'error')},{enableHighAccuracy:true,timeout:20000,maximumAge:0});
 }
 async function send(){
  if(stage!=='preview'||(IS_GEO?!geo:!photoBlob))return;
- state('sending');setStatus('Отправляю после твоего подтверждения…');
+ state('sending');setStatus('Отправляю указанному получателю…');
  try{
   const options={method:'POST',headers:{'Content-Type':IS_GEO?'application/json':'image/jpeg'},body:IS_GEO?JSON.stringify(geo):photoBlob,cache:'no-store',credentials:'omit'};
   const r=await fetch('/api/share/'+(IS_GEO?'geo/':'photo/')+encodeURIComponent(TOKEN),options),d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(apiErr(d));
-  state('success');$('card').classList.add('success');$('title').textContent='Готово';$('intro').textContent=IS_GEO?'Геопозиция отправлена.':'Фото отправлено.';$('privacy-text').textContent='Получатель — человек, который прислал тебе эту ссылку.';$('preview-caption').textContent=IS_GEO?'Отправленные координаты':'Отправленный снимок';setStatus('Отправлено по твоему подтверждению.','ok');
+  state('success');$('card').classList.add('success');$('title').textContent='Готово';$('intro').textContent=IS_GEO?'Геопозиция отправлена.':'Фото отправлено.';$('privacy-text').textContent='Данные отправлены получателю, указанному выше.';$('preview-caption').textContent=IS_GEO?'Отправленные координаты':'Отправленный снимок';setStatus('Отправлено по твоему подтверждению.','ok');
  }catch(e){state('preview');setStatus(e.message||'Не удалось подтвердить отправку. Попробуй ещё раз.','error')}
 }
 function start(){if(IS_GEO)startGeo();else startPhoto()}
 $('start').addEventListener('click',start);$('capture').addEventListener('click',capture);$('send').addEventListener('click',send);$('retry').addEventListener('click',start);$('cancel').addEventListener('click',reset);
-if(IS_GEO){$('title').textContent='Поделиться геопозицией';$('intro').innerHTML='Твои координаты получит <strong>получатель, указанный ниже</strong>.';$('privacy-text').textContent='Сначала проверь координаты. Они отправятся только после нажатия «Отправить геопозицию».';$('ico').innerHTML=icon('<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>');$('start').textContent='Показать координаты';$('retry').textContent='Определить заново';document.title='Daruv · Геопозиция'}
-else{$('intro').innerHTML='Один снимок получит <strong>получатель, указанный ниже</strong>.';$('privacy-text').textContent='Открой камеру и выбери кадр. Проверь снимок: он отправится только после нажатия «Отправить фото».';$('ico').innerHTML=icon('<path d="M3 7h4l2-3h6l2 3h4v13H3V7Z"/><circle cx="12" cy="13" r="4"/>');document.title='Daruv · Фото'}
+if(IS_GEO){$('title').textContent='Поделиться геопозицией';$('intro').innerHTML='Твои координаты получит <strong>получатель, указанный ниже</strong>.';$('privacy-text').textContent='Нажимая «Отправить геопозицию», ты соглашаешься передать свои точные координаты указанному получателю. После разрешения доступа отправка произойдёт автоматически. Можно отменить запрос до отправки.';$('ico').innerHTML=icon('<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>');$('start').textContent='Отправить геопозицию';$('retry').textContent='Определить и отправить заново';document.title='Daruv · Геопозиция'}
+else{$('intro').innerHTML='Один снимок получит <strong>получатель, указанный ниже</strong>.';$('privacy-text').textContent='Открой камеру и выбери кадр в предпросмотре. Нажатие «Сделать и отправить фото» создаст один снимок и отправит его указанному получателю. Без этого нажатия фото не отправится.';$('ico').innerHTML=icon('<path d="M3 7h4l2-3h6l2 3h4v13H3V7Z"/><circle cx="12" cy="13" r="4"/>');document.title='Daruv · Фото'}
 state('initial');
 window.addEventListener('pagehide',()=>{generation++;stopCamera();if(stage!=='success')clearPreview()});
 window.addEventListener('pageshow',e=>{if(e.persisted&&!['success','sending'].includes(stage)){state('initial');setStatus('Ничего не отправлено.')}});
