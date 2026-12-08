@@ -297,6 +297,8 @@ TOPUP_PRESETS: list[int] = [15, 25, 50, 100, 200, 500]
 # Лимиты и кэш в памяти
 USERS_PER_PAGE: int = 6
 PEERS_PER_PAGE: int = 6
+MAX_BROADCAST_RECIPIENTS: int = 7000
+BROADCAST_DELAY_SECONDS: float = 0.08
 DELETED_PER_PAGE: int = 5
 
 # Глобальное состояние в памяти (активные эффекты и ID удалённых самим ботом сообщений)
@@ -4586,23 +4588,57 @@ async def cb_admin_broadcast(callback: CallbackQuery, bot: Bot, state: FSMContex
 
 @router.message(AdminStates.waiting_broadcast, F.from_user.id == ADMIN_ID)
 async def on_admin_broadcast_send(message: Message, bot: Bot, state: FSMContext) -> None:
+    """Отправляет одну копию сообщения каждому пользователю, максимум 7000 получателей."""
     await state.clear()
-    user_ids = db.get_all_user_ids()
+
+    # get_all_user_ids() возвращает уникальные user_id из таблицы users.
+    all_user_ids = list(dict.fromkeys(db.get_all_user_ids()))
+    user_ids = all_user_ids[:MAX_BROADCAST_RECIPIENTS]
+    skipped_limit = max(0, len(all_user_ids) - len(user_ids))
+
     sent_ok = 0
+    blocked_or_failed = 0
+    flood_waits = 0
+
     for uid in user_ids:
         try:
             await message.copy_to(chat_id=uid)
             sent_ok += 1
-            await asyncio.sleep(0.05)
+        except TelegramRetryAfter as exc:
+            # При flood-wait сообщение ещё не принято Telegram — ждём и повторяем
+            # только эту отправку, чтобы не создавать дубликаты в остальных чатах.
+            flood_waits += 1
+            await asyncio.sleep(min(float(exc.retry_after), 60.0))
+            try:
+                await message.copy_to(chat_id=uid)
+                sent_ok += 1
+            except Exception:
+                blocked_or_failed += 1
+        except (TelegramForbiddenError, TelegramBadRequest):
+            # Пользователь заблокировал бота или чат больше недоступен.
+            blocked_or_failed += 1
         except Exception:
-            continue
+            # Сетевые/непредвиденные ошибки не повторяем: результат запроса
+            # может быть неизвестен, а повтор способен создать дубликат.
+            blocked_or_failed += 1
+
+        await asyncio.sleep(BROADCAST_DELAY_SECONDS)
 
     await safe_delete_message(bot, ADMIN_ID, message.message_id)
     text, kb = build_admin_home()
+    details = (
+        f"✓ <b>Рассылка завершена.</b>\n"
+        f"Отправлено: <b>{sent_ok}</b> из {len(user_ids)}.\n"
+        f"Ошибки/недоступные чаты: <b>{blocked_or_failed}</b>."
+    )
+    if skipped_limit:
+        details += f"\nЛимит 7000: пропущено <b>{skipped_limit}</b>."
+    if flood_waits:
+        details += f"\nОжиданий Telegram: <b>{flood_waits}</b>."
     await render_screen(
         bot,
         ADMIN_ID,
-        f"✓ <b>Рассылка завершена:</b> доставлено {sent_ok} из {len(user_ids)}.\n\n{text}",
+        f"{details}\n\n{text}",
         kb,
         photo_id=None,
     )
