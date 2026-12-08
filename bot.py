@@ -2210,6 +2210,7 @@ def build_commands_base() -> tuple[str, InlineKeyboardMarkup]:
         "<code>.dox [имя]</code> — вымышленное досье\n"
         "<code>.snos [причина]</code> — симуляция терминала\n"
         "<code>.fake typing</code> · <code>.fake voice</code> · <code>.fake video</code>\n"
+        "<code>.spam [текст]</code> — анимация одного сообщения\n"
         "<code>.stop</code> — остановить текущий эффект\n"
         "<i>.dox и .snos — пранки: без поиска данных и отправки жалоб.</i></blockquote>\n"
         "<b>Чат и инструменты</b>\n"
@@ -4843,6 +4844,7 @@ FREE_EFFECT_ALIASES: dict[str, str] = {
     ".dox": "dox", ".докс": "dox",
     ".snos": "snos", ".снос": "snos",
     ".fake": "fake", ".фейк": "fake",
+    ".spam": "spam", ".спам": "spam",
 }
 
 PACK_ALIASES: dict[str, str] = {
@@ -5804,6 +5806,13 @@ async def run_troll_effect(bot: Bot, bc_id: str, chat_id: int) -> None:
         await asyncio.sleep(1.3)
 
 
+async def run_spam_effect(bot: Bot, bc_id: str, chat_id: int, arg: str) -> None:
+    """Animate one message; never send a sequence of messages."""
+    text = html.escape(" ".join(arg.split())[:160] or "Привет!")
+    frames = [f"◈ {text}", f"◈◈ {text}", f"◈◈◈ {text}"]
+    await _play_frames(bot, bc_id, chat_id, frames, delay=1.2)
+
+
 # ---------- обработчик команд ----------
 
 _TR_LANGS = {"ru", "en", "de", "fr", "es", "it", "pt", "tr", "uk", "pl", "ja", "ko", "ar", "zh", "cs", "nl"}
@@ -5813,7 +5822,9 @@ async def handle_free_effect(
     bot: Bot, message: Message, owner_id: int, bc_id: str, chat_id: int,
     name: str, arg: str, peer_label: str,
 ) -> None:
-    """Все пять эффектов доступны без Plus; платные утилиты сюда не попадают."""
+    """Эффекты доступны без Plus; платные утилиты сюда не попадают."""
+    if name == "spam" and not _pk_cooldown((name, owner_id, chat_id), 20.0):
+        return
     if name in ("haha", "troll") and not _pk_cooldown((name, owner_id, chat_id), 20.0):
         _pk_note(bot, bc_id, chat_id, "○ Этот эффект можно повторить через 20 секунд.", 3.0)
         return
@@ -5828,6 +5839,8 @@ async def handle_free_effect(
         effect = run_snos_prank(bot, bc_id, chat_id, peer_label, arg)
     elif name == "fake":
         effect = run_fake_action(bot, bc_id, chat_id, arg.split()[0] if arg else "typing")
+    elif name == "spam":
+        effect = run_spam_effect(bot, bc_id, chat_id, arg)
     else:
         return
     _register_fx_task(owner_id, chat_id, effect)

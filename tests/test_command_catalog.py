@@ -31,7 +31,7 @@ REMOVED_ALIASES = set("""
 .обнять .отсчет .отсчёт .письмо .подарок .поздрав .поцелуй .почему .праздник
 .признание .прости .ракета .салют .свидание .сердца .скучаю .слот .снег
 .споки .сюрприз .торнадо .утро .шар .эмоспам .ёлка
-.anim .аним .timer .таймер .type .печать .boom .бомба .spam .спам
+.anim .аним .timer .таймер .type .печать .boom .бомба
 .tt .тт .тикток .ig .инста .yt .ютуб .pin .пин .ping .пинг .watch .следить .nick .ник
 .auto .автоответ .greet .приветствие .night .ночь .ai .ии .fix .исправь .rewrite .перепиши
 .anime .аниме .naruto .наруто .rough .грубо .bold .дерзко .cute .мило .police .полиция
@@ -46,6 +46,7 @@ FREE_EFFECTS = {
     ".dox": "dox", ".докс": "dox",
     ".snos": "snos", ".снос": "snos",
     ".fake": "fake", ".фейк": "fake",
+    ".spam": "spam", ".спам": "spam",
 }
 
 
@@ -75,7 +76,7 @@ def load_definitions(*extra):
 
 
 class CommandCatalogTests(unittest.TestCase):
-    def test_exactly_five_effects_are_free_in_both_languages(self):
+    def test_effects_are_free_in_both_languages(self):
         ns = load_definitions()
         self.assertEqual(ns["FREE_EFFECT_ALIASES"], FREE_EFFECTS)
         for alias in FREE_EFFECTS:
@@ -128,7 +129,7 @@ class CommandCatalogTests(unittest.TestCase):
                   InlineKeyboardMarkup=lambda **kwargs: kwargs)
         base, _ = ns["build_commands_base"]()
         plus, _ = ns["build_commands_plus"](False)
-        for command in (".troll", ".haha", ".dox", ".snos", ".fake"):
+        for command in (".troll", ".haha", ".dox", ".snos", ".fake", ".spam"):
             self.assertIn(command, base)
             self.assertNotIn(command, plus)
         self.assertNotIn(".compliment", base)
@@ -152,6 +153,7 @@ class CommandDispatchTests(unittest.IsolatedAsyncioTestCase):
         ns.update(
             db=SimpleNamespace(get_user_by_connection=lambda _: user, has_plus=lambda _: False),
             handle_free_effect=handler, send_upsell=upsell,
+            ensure_business_rules=AsyncMock(return_value=True),
             mark_self_deleted=lambda *_: None,
         )
         bot = SimpleNamespace(delete_business_messages=AsyncMock())
@@ -166,6 +168,18 @@ class CommandDispatchTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(handler.await_args.args[5:7], (name, "voice"))
         self.assertEqual(handler.await_count, len(FREE_EFFECTS))
         upsell.assert_not_awaited()
+
+    async def test_spam_effect_edits_only_one_message(self):
+        ns = load_definitions("run_spam_effect", "_play_frames")
+        sent = SimpleNamespace(message_id=7)
+        bot = SimpleNamespace(send_message=AsyncMock(return_value=sent))
+        edit = AsyncMock(return_value=True)
+        ns.update(_safe_edit_business=edit, asyncio=SimpleNamespace(sleep=AsyncMock()))
+        await ns["run_spam_effect"](bot, "test", 202, "Привет <b>текст</b>")
+        bot.send_message.assert_awaited_once()
+        self.assertIn("&lt;b&gt;", bot.send_message.await_args.kwargs["text"])
+        self.assertEqual(edit.await_count, 2)
+        self.assertTrue(all(call.args[3] == 7 for call in edit.await_args_list))
 
     async def test_all_fake_modes_keep_their_chat_actions(self):
         ns = load_definitions("run_fake_action")

@@ -126,9 +126,9 @@ class MiniAppCatalogTests(unittest.TestCase):
                     self.assertEqual(self.bot["split_owner_command"](example)[0], command)
         self.assertEqual(shown, active)
 
-    def test_five_free_effects_and_all_fake_modes_are_discoverable(self):
+    def test_free_effects_and_all_fake_modes_are_discoverable(self):
         effects = {entry[1].split()[0]: entry for entry in self.catalog if entry[0] == "fx"}
-        self.assertEqual(set(effects), {".troll", ".haha", ".dox", ".snos", ".fake"})
+        self.assertEqual(set(effects), {".troll", ".haha", ".dox", ".snos", ".fake", ".spam"})
         self.assertTrue(all(len(entry) <= 5 or not entry[5] for entry in effects.values()))
         self.assertTrue({".fake typing", ".fake voice", ".fake video"}.issubset(effects[".fake"][4]))
         self.assertIn(".stop", {entry[1].split()[0] for entry in self.catalog})
@@ -148,7 +148,7 @@ assert($('list').innerHTML.includes('data-c=".tts Привет!"'));
 $('q').value = '.time'; FILT = 'base'; renderCmds();
 assert($('list').innerHTML.includes('data-c=".time токио"'));
 $('q').value = ''; FILT = 'base'; renderCmds();
-assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 11);
+assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 12);
 FILT = 'plus'; renderCmds();
 assert.strictEqual(($('list').innerHTML.match(/data-o=/g) || []).length, 10);
 assert($('list').innerHTML.includes(G.tools));
