@@ -6941,22 +6941,22 @@ async def _capture_business_media_early(
     *,
     from_reply: bool = False,
     business_connection_id: Optional[str] = None,
-) -> None:
-    """Скачивает и заново загружает медиа сразу при получении или из reply.
+) -> str:
+    """Сохраняет разрешённое медиа; возвращает статус для диагностики.
 
     Это повторяет важную часть подхода Vaulty: не полагаться на флаг таймера,
     а забирать файл, пока Telegram ещё отдаёт его в Business update.
     """
     # Согласие собеседника: без подписи «разрешаю сохранить в daruv» не сохраняем.
     if not media_save_allowed(source, owner_id):
-        return
+        return "blocked"
     ctype, file_id = _get_business_media(source)
     supported = {
         "photo", "video", "video_note", "voice", "audio",
         "document", "sticker", "animation",
     }
     if ctype not in supported or not file_id:
-        return
+        return "unavailable"
 
     key = (
         business_connection_id or source.business_connection_id,
@@ -6967,7 +6967,7 @@ async def _capture_business_media_early(
     for old_key in [k for k, ts in VAULTY_MEDIA_SAVED.items() if now - ts > 3600]:
         VAULTY_MEDIA_SAVED.pop(old_key, None)
     if key in VAULTY_MEDIA_SAVED:
-        return
+        return "duplicate"
     # Ставим блокировку до первого await, чтобы параллельный reply не создал дубль.
     VAULTY_MEDIA_SAVED[key] = now
 
@@ -7052,16 +7052,63 @@ async def _capture_business_media_early(
                 "Не удалось сохранить входящее медиа (chat_id=%s, message_id=%s, type=%s)",
                 source.chat.id, source.message_id, ctype,
             )
+            return "failed"
+    return "saved"
+
+
+REPLY_MEDIA_NOTICES: dict[tuple, float] = {}
+
+
+async def _reply_media_notice(bot: Bot, owner_id: int, source: Message, reason: str) -> None:
+    """Private, rate-limited feedback; never sends the original media or its contents."""
+    messages = {
+        "plus": "Сохранение медиа по ответу доступно с Daruv Plus.",
+        "protected": "Telegram ограничивает сохранение этого вложения. Попросите отправителя прислать обычное фото без таймера с разрешением на сохранение.",
+        "blocked": "Нет разрешения на сохранение этого вложения. Попросите отправителя прислать обычное фото с подписью «Разрешаю сохранить в Daruv».",
+        "unavailable": "Telegram не передал доступное медиа в этом ответе. Сохранить отсутствующий файл невозможно.",
+        "duplicate": "Это медиа уже сохранено или сейчас обрабатывается. Проверьте личный чат с Daruv.",
+        "failed": "Telegram не позволил сохранить разрешённое вложение либо произошла ошибка доставки. Сохранение не подтверждено.",
+    }
+    text = messages.get(reason)
+    if not text:
+        return
+    now = time.monotonic()
+    key = (owner_id, source.chat.id, source.message_id, reason)
+    for old in [k for k, ts in REPLY_MEDIA_NOTICES.items() if now - ts >= 300]:
+        REPLY_MEDIA_NOTICES.pop(old, None)
+    if key in REPLY_MEDIA_NOTICES:
+        return
+    REPLY_MEDIA_NOTICES[key] = now
+    try:
+        await bot.send_message(owner_id, "◈ Daruv · Сохранение медиа\n\n" + text)
+    except Exception:
+        REPLY_MEDIA_NOTICES.pop(key, None)
+        logger.warning("Не удалось отправить статус сохранения пользователю %s", owner_id)
 
 
 async def auto_save_replied_media(
     bot: Bot, message: Message, owner_id: int, peer_label: str
 ) -> None:
-    """Резервный захват медиа из reply владельца, если оно не было сохранено раньше."""
+    """Сохраняет только разрешённые вложения и объясняет причину отказа."""
     rep = message.reply_to_message
-    if rep is None:
+    if rep is None or message.text and message.text.strip().casefold() in (".save", ".сейв"):
         return
-    await _capture_business_media_early(
+    ctype, file_id = _get_business_media(rep)
+    if ctype == "text":
+        return
+    if rep.has_protected_content:
+        await _reply_media_notice(bot, owner_id, rep, "protected")
+        return
+    if not file_id:
+        await _reply_media_notice(bot, owner_id, rep, "unavailable")
+        return
+    if not media_save_allowed(rep, owner_id):
+        await _reply_media_notice(bot, owner_id, rep, "blocked")
+        return
+    if not db.has_plus(owner_id):
+        await _reply_media_notice(bot, owner_id, rep, "plus")
+        return
+    status = await _capture_business_media_early(
         bot,
         rep,
         owner_id,
@@ -7069,6 +7116,8 @@ async def auto_save_replied_media(
         from_reply=True,
         business_connection_id=message.business_connection_id,
     )
+    if status != "saved":
+        await _reply_media_notice(bot, owner_id, rep, status)
 
 
 
@@ -7170,7 +7219,7 @@ async def on_business_message(message: Message, bot: Bot) -> None:
 
     # Резервный захват медиа из ответа владельца. Если ранний захват уже
     # сработал, общий ключ не даст отправить копию второй раз.
-    if message.reply_to_message and db.has_plus(owner_id):
+    if message.reply_to_message and not getattr(message, "sender_business_bot", None):
         _uname = getattr(message.chat, "username", None) or ""
         _fname = (
             getattr(message.chat, "full_name", None)
