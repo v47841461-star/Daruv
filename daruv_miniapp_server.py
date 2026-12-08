@@ -516,7 +516,10 @@ function renderCmds(){
   var q=$('q').value.trim().toLowerCase(),out='';
   $('clear-search').classList.toggle('hidden',!q);
   Object.keys(G).forEach(function(g){
-    var items=C.filter(function(c){return c[0]===g&&(FILT==='plus')===!!c[5]&&(!q||(c[1]+' '+c[2]+' '+c[3]+' '+c[4].join(' ')).toLowerCase().indexOf(q)>-1)});
+    var items=C.filter(function(c){
+      if(ME&&ME.admin&&c[1]==='.save')return false;
+      return c[0]===g&&(FILT==='plus')===!!c[5]&&(!q||(c[1]+' '+c[2]+' '+c[3]+' '+c[4].join(' ')).toLowerCase().indexOf(q)>-1);
+    });
     if(!items.length)return;
     out+='<div class="gt"><span>'+esc(G[g])+'</span><b>'+items.length+'</b></div>';
     items.forEach(function(c){var pl=!!c[5],id=c[1],cmd=id.split(' ')[0],open=OPEN===id,domid='detail-'+cmd.slice(1);
@@ -595,7 +598,7 @@ async function openPeer(id){
 function closeChat(){CHAT_REQUEST++;$('view').classList.remove('on');$('adm').classList.remove('on');$('view').setAttribute('aria-hidden','true');$('adm').setAttribute('aria-hidden','true');$('tabs').classList.remove('hide');$('tabs').inert=false;$('shell').inert=false;$('mus').inert=false;try{tg.BackButton.hide()}catch(e){}var b=document.querySelector('#tabs button.on');if(b)b.focus()}
 
 /* Profile, plans and Telegram Stars payment. */
-function loadMe(){return api('/api/me').then(function(d){if(ME&&ME.plus&&d.plus&&ME.plus.state!==d.plus.state){CHAT_EPOCH++;CHAT_FETCH=null;CHAT_LOADED=0;CHATS=null;recentThreads.clear();$('chats').innerHTML=''}ME=d;musSetup(d.music);renderMe();syncPrefs();if(!CHAT_FETCH&&!CHAT_LOADED&&d.plus&&d.plus.state!=='none')loadChats()}).catch(function(){var u=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user;ME=u?{name:u.first_name,username:u.username,photo:u.photo_url,id:u.id,plus:{state:'none'},offline:true}:null;renderMe()})}
+function loadMe(){return api('/api/me').then(function(d){if(ME&&ME.plus&&d.plus&&ME.plus.state!==d.plus.state){CHAT_EPOCH++;CHAT_FETCH=null;CHAT_LOADED=0;CHATS=null;recentThreads.clear();$('chats').innerHTML=''}ME=d;musSetup(d.music);renderMe();if(d.admin)renderCmds();syncPrefs();if(!CHAT_FETCH&&!CHAT_LOADED&&d.plus&&d.plus.state!=='none')loadChats()}).catch(function(){var u=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user;ME=u?{name:u.first_name,username:u.username,photo:u.photo_url,id:u.id,plus:{state:'none'},offline:true}:null;renderMe()})}
 function renderMe(){
   var d=ME;if(!d){$('me').innerHTML=empty('signal','Открой через Telegram','Твой профиль и подписка доступны в Mini App внутри бота.');return}
   var p=d.plus||{state:'none'},nm=d.name||'Пользователь',pill,big,mut,pc=0,btn;

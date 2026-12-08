@@ -2161,16 +2161,17 @@ def build_commands_base() -> tuple[str, InlineKeyboardMarkup]:
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def build_commands_plus(has_plus: bool) -> tuple[str, InlineKeyboardMarkup]:
+def build_commands_plus(has_plus: bool, *, save_on_reply: bool = False) -> tuple[str, InlineKeyboardMarkup]:
     status_line = "✓ <b>Plus активен</b>" if has_plus else "✕ <b>Нужна подписка Plus</b>"
+    save_help = "Ответь на фото, чтобы получить его в личке с ботом" if save_on_reply else "<code>.save</code>"
     text = (
         "✦ <b>Plus команды</b>\n"
         "───────────────\n"
         f"{status_line} · загрузки без дневного лимита\n\n"
         "<b>Чат и история</b>\n"
         "<blockquote expandable>△ Удалёнки — сохранённые удалённые сообщения\n"
-        "<code>.antimute</code> · <code>.save</code> · <code>.react 🔥</code> · "
-        "<code>.clear 10</code> · <code>.export</code></blockquote>\n"
+        "<code>.antimute</code> · <code>.react 🔥</code> · "
+        f"<code>.clear 10</code> · <code>.export</code>\n{save_help}</blockquote>\n"
         "<b>Голос и перевод</b>\n<blockquote><code>.tts Привет</code> · "
         "<code>.stt en</code> · <code>.tr ru</code></blockquote>\n"
         "<b>Поделиться</b>\n<blockquote><code>.photo</code> · <code>.geo</code></blockquote>"
@@ -2889,7 +2890,8 @@ async def cb_cmds_base(callback: CallbackQuery, bot: Bot) -> None:
 @router.callback_query(F.data.startswith("cmds:plus"))
 async def cb_cmds_plus(callback: CallbackQuery, bot: Bot) -> None:
     # startswith — чтобы работали и старые кнопки вида cmds:plus:fx
-    text, kb = build_commands_plus(db.has_plus(callback.from_user.id))
+    user_id = callback.from_user.id
+    text, kb = build_commands_plus(db.has_plus(user_id), save_on_reply=user_id == ADMIN_ID)
     await render_screen(
         bot,
         callback.from_user.id,
@@ -4659,10 +4661,10 @@ async def schedule_secret_delete(
 async def send_saved_copy_to_owner(
     bot: Bot, owner_id: int, target_msg: Message, chat_peer_label: str
 ) -> bool:
-    """Команда .save — сохраняет выбранное сообщение или медиа в ЛС владельца с ботом."""
+    """Сохраняет выбранное сообщение или медиа в ЛС владельца с ботом."""
     ts = datetime.now().strftime("%d.%m.%Y %H:%M")
     header = (
-        f"◇ <b>Сохранённое сообщение (.save)</b>\n"
+        f"◇ <b>Сохранённое сообщение</b>\n"
         f"───────────────\n"
         f"○ Чат: <b>{html.escape(chat_peer_label)}</b> · <code>{ts}</code>"
     )
@@ -4673,7 +4675,7 @@ async def send_saved_copy_to_owner(
         await relay_media_message(bot, target_msg, owner_id, header, kb)
         return True
     except Exception as e:
-        logger.debug("Ошибка .save: %s", e)
+        logger.debug("Не удалось отправить сохранённое сообщение: %s", e)
         return False
 
 
@@ -6802,9 +6804,18 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     # ------------------------------------------------------------------
     # Б) СООБЩЕНИЕ ОТ ВЛАДЕЛЬЦА АККАУНТА
     # ------------------------------------------------------------------
+    def peer_display_name() -> str:
+        uname = getattr(message.chat, "username", None) or ""
+        fname = getattr(message.chat, "full_name", None) or getattr(message.chat, "first_name", None) or ""
+        return format_peer_label(uname, fname, chat_id)
+
     if not getattr(message, "sender_business_bot", None):
         with suppress(Exception):
             daruv_ai.auto_owner_activity(db.conn, owner_id, chat_id)
+        target = message.reply_to_message
+        if (target and target.photo and not target.has_protected_content
+                and owner_id == ADMIN_ID and message.chat.type == "private" and not sender.is_bot):
+            await send_saved_copy_to_owner(bot, owner_id, target, peer_display_name())
     raw_text = normalize_dot_command((message.text or "").strip())
 
     if not raw_text.startswith("."):
@@ -6824,6 +6835,8 @@ async def on_business_message(message: Message, bot: Bot) -> None:
 
     # Разбираем команду через точку
     cmd, arg = split_owner_command(raw_text)
+    if cmd in (".save", ".сейв") and owner_id == ADMIN_ID:
+        return
 
     # Удаляем исходную команду владельца, чтобы чат оставался чистым
     async def clean_cmd_msg() -> None:
@@ -6833,11 +6846,6 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                 business_connection_id=bc_id,
                 message_ids=[message.message_id],
             )
-
-    def peer_display_name() -> str:
-        uname = getattr(message.chat, "username", None) or ""
-        fname = getattr(message.chat, "full_name", None) or getattr(message.chat, "first_name", None) or ""
-        return format_peer_label(uname, fname, chat_id)
 
     # Бесплатные эффекты проверяются до платного каталога и upsell.
     effect_name = FREE_EFFECT_ALIASES.get(cmd)
