@@ -2368,6 +2368,65 @@ router = Router()
 # 0. ЭКСТРЕННЫЕ АДМИН-КОМАНДЫ (ВСЕГДА РАБОТАЮТ НАПРЯМУЮ)
 # ----------------------------------------------------------------------------
 
+# Admin-only repeat test in the direct conversation with the bot.
+async def _run_private_repeat(bot: Bot, count: int, text: str) -> None:
+    if not 1 <= count <= 100 or not text or len(text) > 160:
+        return
+    try:
+        for index in range(count):
+            if index:
+                await asyncio.sleep(2.0)
+            await bot.send_message(chat_id=ADMIN_ID, text=text,
+                                   parse_mode=None, disable_notification=True)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        # Do not retry failed sends or continue after a Telegram rate limit.
+        logger.info("Private repeat test stopped: %s", type(exc).__name__)
+
+
+@router.message(F.from_user.id == ADMIN_ID, F.chat.type == "private",
+                F.text.regexp(r"(?i)^\.(spam|спам|stop|стоп)(\s|$)"))
+async def private_repeat_test(message: Message, bot: Bot) -> None:
+    if (not message.from_user or message.from_user.id != ADMIN_ID
+            or message.chat.type != "private" or message.chat.id != ADMIN_ID
+            or getattr(message, "business_connection_id", None)):
+        return
+    parts = (message.text or "").split(maxsplit=2)
+    if not parts:
+        return
+    key = (ADMIN_ID, ADMIN_ID)
+    active = ACTIVE_FX_TASKS.get(key)
+    if parts[0].lower() in (".stop", ".стоп"):
+        if active and not active.done():
+            active.cancel()
+            with suppress(asyncio.CancelledError):
+                await active
+            await message.answer("Тестовая отправка остановлена.")
+        return
+    if parts[0].lower() not in (".spam", ".спам"):
+        return
+    if (len(parts) != 3 or not re.fullmatch(r"[0-9]{1,3}", parts[1])
+            or not 1 <= int(parts[1]) <= 100 or not parts[2].strip()
+            or len(parts[2]) > 160):
+        await message.answer("Тест в личке бота: .spam 10 приветик (1–100 сообщений, до 160 символов).")
+        return
+    if active and not active.done():
+        await message.answer("Тест уже запущен. Для остановки: .stop")
+        return
+    if not _pk_cooldown(("private_repeat_test", ADMIN_ID), 120.0):
+        await message.answer("Между запусками теста должно пройти 120 секунд.")
+        return
+    task = asyncio.create_task(_run_private_repeat(bot, int(parts[1]), parts[2]))
+    ACTIVE_FX_TASKS[key] = task
+
+    def forget(finished):
+        if ACTIVE_FX_TASKS.get(key) is finished:
+            ACTIVE_FX_TASKS.pop(key, None)
+
+    task.add_done_callback(forget)
+
+
 @router.message(Command("admin"), F.from_user.id == ADMIN_ID, F.chat.type == "private")
 async def cmd_emergency_admin(message: Message, bot: Bot, state: FSMContext) -> None:
     await state.clear()
