@@ -147,6 +147,27 @@ class CommandCatalogTests(unittest.TestCase):
 
 
 class CommandDispatchTests(unittest.IsolatedAsyncioTestCase):
+    def test_onboarding_always_displays_all_configured_links(self):
+        resources = [
+            {"kind": "channel", "title": "Канал", "url": "https://t.me/example_channel"},
+            {"kind": "chat", "title": "Чат", "url": "https://t.me/example_chat"},
+        ]
+        from urllib.parse import urlparse
+        ns = load_definitions("build_sub_gate_screen")
+        ns.update(get_required_resources=lambda: resources, BOT_USERNAME="example_bot",
+                  MINIAPP_URL="https://example.test", urlparse=urlparse,
+                  WebAppInfo=lambda **kw: kw, InlineKeyboardMarkup=lambda **kw: kw,
+                  styled_btn=lambda text, **kw: dict(text=text, **kw), db=Mock())
+        for missing in ([], resources[:1], resources[1:], resources):
+            with self.subTest(missing=missing):
+                text, keyboard, _ = ns["build_sub_gate_screen"](missing)
+                buttons = [row[0] for row in keyboard["inline_keyboard"]]
+                self.assertEqual([b["text"] for b in buttons[:3]],
+                                 ["Подписаться на канал", "Вступить в чат", "🗳 Проголосовать"])
+                self.assertEqual([b["url"] for b in buttons[:2]], [r["url"] for r in resources])
+                self.assertEqual(buttons[2]["web_app"]["url"], "https://example.test/awards")
+                self.assertNotIn("секунд", text)
+
     async def test_awards_access_requires_click_delay_and_subscriptions(self):
         uid = 101
         for opened, subscribed, confirm, allowed in (

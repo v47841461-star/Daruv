@@ -1982,15 +1982,13 @@ def build_sub_gate_screen(missing: list[dict[str, str]], entry: str = "home", *,
     text = (
         f"◈ <b>Доступ к @{BOT_USERNAME}</b>\n\n"
         + "\n".join(status_lines)
-        + "\n\nВернись сюда и нажми «Проверить доступ». Проверка доступна через 3 секунды после нажатия «Проголосовать»."
+        + "\n\nЗатем вернись сюда и нажми «Проверить доступ»."
     )
     rows: list[list[InlineKeyboardButton]] = []
-    for res in missing:
+    for res in all_res:
         if res.get("url"):
-            btn_prefix = "◇ Подписаться · " if res["kind"] == "channel" else "◇ Вступить · "
-            rows.append(
-                [styled_btn(f"{btn_prefix}{res['title']}", style="primary", url=res["url"])]
-            )
+            label = "Подписаться на канал" if res["kind"] == "channel" else "Вступить в чат"
+            rows.append([styled_btn(label, style="primary", url=res["url"])])
     parsed = urlparse(MINIAPP_URL)
     if parsed.scheme == "https" and parsed.netloc:
         vote_action = {"web_app": WebAppInfo(url=f"https://{parsed.netloc}/awards")}
@@ -2624,7 +2622,7 @@ async def cb_awards_confirm(callback: CallbackQuery, bot: Bot) -> None:
         return
     opened_at = db.get_setting(click_key(u.id))
     if not has_onboarding_access(u.id) and not click_delay_elapsed(opened_at, time.time()):
-        tip = "Подожди 3 секунды и попробуй снова." if opened_at else "Сначала нажми «Проголосовать»."
+        tip = "Вернись после голосования и нажми «Проверить доступ»." if opened_at else "Сначала нажми «Проголосовать»."
         await callback.answer(tip, show_alert=True)
         return
     await callback.answer()
