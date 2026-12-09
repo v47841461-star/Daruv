@@ -5764,10 +5764,15 @@ async def run_troll_effect(bot: Bot, bc_id: str, chat_id: int) -> None:
 
 
 async def run_spam_effect(bot: Bot, bc_id: str, chat_id: int, arg: str) -> None:
-    """Animate one message; never send a sequence of messages."""
-    text = html.escape(" ".join(arg.split())[:160] or "Привет!")
-    frames = [f"◈ {text}", f"◈◈ {text}", f"◈◈◈ {text}"]
-    await _play_frames(bot, bc_id, chat_id, frames, delay=1.2)
+    """Send the supplied text as a normal chat message, without animation."""
+    text = " ".join(arg.split())[:160]
+    if not text:
+        text = "Привет!"
+    await bot.send_message(
+        chat_id=chat_id,
+        text=text,
+        business_connection_id=bc_id,
+    )
 
 
 # ---------- обработчик команд ----------
