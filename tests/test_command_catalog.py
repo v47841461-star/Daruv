@@ -12,7 +12,9 @@ import re
 from contextlib import suppress
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
+
+from daruv_access import access_key, click_key, click_delay_elapsed
 
 
 BOT_PATH = Path(__file__).resolve().parents[1] / "bot.py"
@@ -145,6 +147,32 @@ class CommandCatalogTests(unittest.TestCase):
 
 
 class CommandDispatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_awards_access_requires_click_delay_and_subscriptions(self):
+        uid = 101
+        for opened, subscribed, confirm, allowed in (
+            (None, True, True, False), ("98", True, True, False),
+            ("97", False, True, False), ("97", True, False, False),
+            ("97", True, True, True),
+        ):
+            with self.subTest(opened=opened, subscribed=subscribed, confirm=confirm):
+                ns = load_definitions("continue_onboarding", "has_onboarding_access")
+                settings = {click_key(uid): opened}
+                ns.update(
+                    ADMIN_ID=999, click_key=click_key, access_key=access_key,
+                    click_delay_elapsed=click_delay_elapsed, time=SimpleNamespace(time=lambda: 100),
+                    db=SimpleNamespace(get_setting=settings.get, set_setting=settings.__setitem__,
+                                       get_user=lambda _: {"is_connected": False}, conn=None),
+                    prefs=Mock(), process_verified_referral=AsyncMock(), maybe_activate_trial=AsyncMock(),
+                    check_user_subscriptions=AsyncMock(return_value=(subscribed, [])),
+                    build_sub_gate_screen=Mock(return_value=("gate", [], None)),
+                    build_onboarding_screen=Mock(return_value=("welcome", [], None)),
+                    render_screen=AsyncMock(),
+                )
+                await ns["continue_onboarding"](None, uid, confirm=confirm)
+                self.assertEqual(access_key(uid) in settings, allowed)
+                self.assertEqual(ns["build_onboarding_screen"].called, allowed)
+                self.assertEqual(ns["build_sub_gate_screen"].called, not allowed)
+
     async def test_nonplus_user_reaches_every_effect_without_upsell(self):
         ns = load_definitions("on_business_message")
         user = {"user_id": 101}
@@ -153,7 +181,7 @@ class CommandDispatchTests(unittest.IsolatedAsyncioTestCase):
         ns.update(
             db=SimpleNamespace(get_user_by_connection=lambda _: user, has_plus=lambda _: False),
             handle_free_effect=handler, send_upsell=upsell,
-            ensure_business_rules=AsyncMock(return_value=True),
+            ensure_business_access=AsyncMock(return_value=True),
             mark_self_deleted=lambda *_: None,
         )
         bot = SimpleNamespace(delete_business_messages=AsyncMock())

@@ -19,6 +19,7 @@ import zipfile
 
 import daruv_storage as storage
 import daruv_ai
+from daruv_access import VOTE_URL, access_key, click_key, click_delay_elapsed
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +49,8 @@ def initialize_bot_schema(paths):
         "INSERT INTO users (user_id, username, full_name, plus_until, balance) VALUES (?, ?, ?, ?, ?)",
         (123, "example", "Example User", -1, 150),
     )
+    for uid in (123, 456, 741, 742, 987):
+        db.set_setting(access_key(uid), "1")
     db.set_screen_photo("menu", "telegram_photo_fixture")
     db.conn.commit()
     db.conn.close()
@@ -98,6 +101,29 @@ class MiniAppStorageIntegrationTests(unittest.TestCase):
         with response:
             data = response.read()
             return response.status, json.loads(data) if "application/json" in response.headers.get("Content-Type", "") else data
+
+    def test_access_required_for_unconfirmed_user(self):
+        uid = 678
+        self.assertEqual(self.request("/api/me", uid=uid), (200, {"access_required": True}))
+        self.assertEqual(self.request("/api/auto", uid=uid)[0], 403)
+        self.assertEqual(self.request("/api/preferences", uid=uid, body={})[0], 403)
+        code, page = self.request("/rules")
+        self.assertEqual(code, 200)
+        self.assertIn(b"?start=access", page)
+
+    def test_awards_click_starts_timer_only_for_signed_in_user(self):
+        uid = 678
+        path = "/api/awards/open"
+        self.assertIn(VOTE_URL.encode(), self.request("/awards")[1])
+        self.assertEqual(self.request(path, body={})[0], 401)
+        self.assertEqual(self.request(path, uid=uid, body={})[0], 200)
+        opened = self.app.setting_get(click_key(uid))
+        self.assertFalse(click_delay_elapsed(opened, float(opened) + 2.99))
+        self.assertTrue(click_delay_elapsed(opened, float(opened) + 3))
+        self.assertEqual(self.request(path, uid=uid, body={})[0], 200)
+        self.assertEqual(self.app.setting_get(click_key(uid)), opened)
+        self.assertIsNone(self.app.setting_get(click_key(uid + 1)))
+        self.assertEqual(self.request("/api/me", uid=uid)[1], {"access_required": True})
 
     def test_existing_users_subscriptions_and_photo_survive_startup(self):
         self.assertEqual(Path(self.app.DB_PATH), self.paths.db_path)

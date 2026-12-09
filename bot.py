@@ -33,7 +33,7 @@ import sqlite3
 import shutil
 import daruv_ai
 import daruv_preferences as prefs
-from daruv_rules import RULES_VERSION, RULES_TEXT, acceptance_key
+from daruv_access import VOTE_URL, access_key, click_key, click_delay_elapsed, record_click
 import daruv_downloads
 import subprocess
 import sys
@@ -1693,13 +1693,11 @@ async def check_user_subscriptions(bot: Bot, user_id: int) -> tuple[bool, list[d
                 logger.warning("Ошибка проверки подписки в %s: %s", raw_target, e)
                 await _notify_admin_sub_error(bot, res, str(e))
                 # Всё равно показываем ресурс, если есть ссылка, чтобы канал не пропадал молча
-                if res.get("url"):
-                    missing.append(res)
+                missing.append(res)
         except Exception as e:
             logger.warning("Не удалось проверить подписку в %s: %s", raw_target, e)
             await _notify_admin_sub_error(bot, res, str(e))
-            if res.get("url"):
-                missing.append(res)
+            missing.append(res)
 
     return len(missing) == 0, missing
 
@@ -1970,7 +1968,7 @@ async def relay_media_message(
 # ТЕКСТЫ И КЛАВИАТУРЫ (МИНИМАЛИЗМ · БЕЛЫЕ КОНТУРНЫЕ СИМВОЛЫ · ЦВЕТНЫЕ КНОПКИ)
 # ============================================================================
 
-def build_sub_gate_screen(missing: list[dict[str, str]]) -> tuple[str, InlineKeyboardMarkup, Optional[str]]:
+def build_sub_gate_screen(missing: list[dict[str, str]], entry: str = "home", *, opened: bool = False) -> tuple[str, InlineKeyboardMarkup, Optional[str]]:
     all_res = get_required_resources()
     missing_kinds = {r["kind"] for r in missing}
 
@@ -1980,15 +1978,11 @@ def build_sub_gate_screen(missing: list[dict[str, str]]) -> tuple[str, InlineKey
         state_word = "нужно подписаться" if res["kind"] in missing_kinds else "подписка есть"
         status_lines.append(f"{mark} <b>{res['title']}</b> — <i>{state_word}</i>")
 
-    if not status_lines:
-        status_lines = ["○ Официальный канал Daruv", "○ Официальный чат Daruv"]
-
+    status_lines.append("🗳 <b>The Open Awards</b> — проголосуй за VPN.")
     text = (
-        f"◈ <b>Доступ к @{BOT_USERNAME}</b>\n"
-        f"───────────────\n\n"
-        f"Чтобы пользоваться ботом, подпишись на наши официальные ресурсы Daruv:\n"
+        f"◈ <b>Доступ к @{BOT_USERNAME}</b>\n\n"
         + "\n".join(status_lines)
-        + "\n\n<i>После подписки нажми «Проверить подписку» ниже.</i>"
+        + "\n\nВернись сюда и нажми «Проверить доступ». Проверка доступна через 3 секунды после нажатия «Проголосовать»."
     )
     rows: list[list[InlineKeyboardButton]] = []
     for res in missing:
@@ -1997,67 +1991,39 @@ def build_sub_gate_screen(missing: list[dict[str, str]]) -> tuple[str, InlineKey
             rows.append(
                 [styled_btn(f"{btn_prefix}{res['title']}", style="primary", url=res["url"])]
             )
-    rows.append(
-        [styled_btn("✓ Я подписался · Проверить", style="success", callback_data="sub:check")]
-    )
+    parsed = urlparse(MINIAPP_URL)
+    if parsed.scheme == "https" and parsed.netloc:
+        vote_action = {"web_app": WebAppInfo(url=f"https://{parsed.netloc}/awards")}
+    elif opened:
+        vote_action = {"url": VOTE_URL}
+    else:
+        vote_action = {"callback_data": f"awards:open:{entry}"}
+    rows.append([styled_btn("🗳 Проголосовать", style="primary", **vote_action)])
+    rows.append([styled_btn("✓ Проверить доступ", style="success",
+                            callback_data=f"awards:confirm:{entry}")])
     rows.append([styled_btn("Нужна помощь",callback_data="feedback:ask")])
     return text, InlineKeyboardMarkup(inline_keyboard=rows), db.get_screen_photo("sub")
 
 
-def rules_accepted(user_id: int) -> bool:
-    return db.get_setting(acceptance_key(user_id)) is not None
+def has_onboarding_access(user_id: int) -> bool:
+    return user_id == ADMIN_ID or db.get_setting(access_key(user_id)) is not None
 
 
-def build_rules_screen(entry: str = "home", *, accepted: bool = False) -> tuple[str, InlineKeyboardMarkup]:
-    entry = "shop" if entry == "shop" else "home"
-    if accepted:
-        return RULES_TEXT + "\n\n✓ <b>Правила приняты.</b>", InlineKeyboardMarkup(inline_keyboard=[
-            [styled_btn("◁ Назад", callback_data="menu")],
-        ])
-    rows = []
-    text = RULES_TEXT
-    parsed = urlparse(MINIAPP_URL)
-    if parsed.scheme == "https" and parsed.netloc:
-        text = (
-            "◈ <b>DARUV · Правила и конфиденциальность</b>\n\n"
-            "Перед первым подключением ознакомьтесь с условиями использования "
-            "и обработки данных. Подтверждение требуется один раз."
-        )
-        rules_url = f"https://{parsed.netloc}/rules?entry={entry}"
-        rows.append([styled_btn("Прочитать", web_app=WebAppInfo(url=rules_url))])
-        rows.append([styled_btn("Продолжить после принятия", callback_data=f"rules:continue:{entry}")])
-    else:
-        rows.append([styled_btn("Согласен", style="success",
-                                callback_data=f"rules:accept:{RULES_VERSION}:{entry}")])
-    rows.append([styled_btn("Не согласен", callback_data="rules:decline")])
-    return text, InlineKeyboardMarkup(inline_keyboard=rows)
-
-
-async def show_rules_screen(bot: Bot, user_id: int,
-                            callback: Optional[CallbackQuery] = None,
-                            entry: str = "home") -> None:
-    text, kb = build_rules_screen(entry, accepted=rules_accepted(user_id))
-    await render_screen(bot, user_id, text, kb, callback=callback)
-
-
-async def ensure_business_rules(bot: Bot, user_id: int) -> bool:
-    if rules_accepted(user_id):
+async def ensure_business_access(bot: Bot, user_id: int) -> bool:
+    if has_onboarding_access(user_id):
         return True
-    key = f"rules:notice:v{RULES_VERSION}:{user_id}"
+    key = f"{access_key(user_id)}:notice"
     notice = db.get_setting(key)
-    if notice == "sent":
-        return False
     now = int(time.time())
-    if notice and notice.isdigit() and now - int(notice) < 60:
+    if notice and notice.isdigit() and now - int(notice) < 86400:
         return False
-    # Ограничиваем частоту повторов, но не отмечаем неудачную отправку как доставленную.
     db.set_setting(key, str(now))
     try:
-        await show_rules_screen(bot, user_id)
+        _, missing = await check_user_subscriptions(bot, user_id)
+        text, kb, photo = build_sub_gate_screen(missing)
+        await render_screen(bot, user_id, text, kb, photo_id=photo)
     except Exception:
-        logger.warning("Не удалось отправить правила пользователю %s", user_id, exc_info=True)
-    else:
-        db.set_setting(key, "sent")
+        logger.warning("Не удалось показать шаги входа пользователю %s", user_id, exc_info=True)
     return False
 
 
@@ -2366,6 +2332,33 @@ def build_plan_checkout_screen(user_id: int, plan_key: str) -> tuple[str, Inline
 router = Router()
 
 
+async def require_onboarding(handler, event, data):
+    """Cover saved keyboards and direct commands as well as /start."""
+    if isinstance(event, Message):
+        if event.chat.type != "private" or event.successful_payment or not event.from_user:
+            return await handler(event, data)
+        command = (event.text or "").partition(" ")[0].partition("@")[0]
+        if command == "/start":
+            return await handler(event, data)
+    elif (event.data or "").startswith(("awards:", "rules:", "feedback:")) or event.data == "sub:check":
+        return await handler(event, data)
+    u = event.from_user
+    if has_onboarding_access(u.id):
+        return await handler(event, data)
+    callback = event if isinstance(event, CallbackQuery) else None
+    if callback:
+        await callback.answer()
+    if is_maintenance_blocked(u.id):
+        return
+    db.upsert_user(u.id, u.username, u.full_name)
+    await continue_onboarding(data["bot"], u.id, callback=callback)
+
+
+router.callback_query.middleware(require_onboarding)
+router.message.middleware(require_onboarding)
+
+
+
 # ----------------------------------------------------------------------------
 # 0. ЭКСТРЕННЫЕ АДМИН-КОМАНДЫ (ВСЕГДА РАБОТАЮТ НАПРЯМУЮ)
 # ----------------------------------------------------------------------------
@@ -2505,7 +2498,7 @@ async def on_business_connection(event: BusinessConnection, bot: Bot) -> None:
     db.set_connection(user.id, event.id, event.is_enabled)
 
     if event.is_enabled:
-        if not await ensure_business_rules(bot, user.id):
+        if not await ensure_business_access(bot, user.id):
             return
         prefs.record(db.conn,user.id,"connected")
         await maybe_activate_trial(bot, user.id)
@@ -2564,21 +2557,20 @@ async def cmd_start(
         db.set_referrer_if_new(u.id, int(arg))
 
     entry = "shop" if arg == "shop" else "home"
-    if not rules_accepted(u.id):
-        await show_rules_screen(bot, u.id, entry=entry)
-        return
-    await continue_start_after_rules(bot, u.id, entry)
+    await continue_onboarding(bot, u.id, entry)
 
 
-async def continue_start_after_rules(
+async def continue_onboarding(
     bot: Bot, user_id: int, entry: str = "home",
-    callback: Optional[CallbackQuery] = None,
+    callback: Optional[CallbackQuery] = None, *, confirm: bool = False,
 ) -> None:
     user_row = db.get_user(user_id)
-    # Проверяем обязательную подписку на официальный канал и чат Daruv
     sub_ok, missing = await check_user_subscriptions(bot, user_id)
-    if not sub_ok:
-        text, kb, photo_id = build_sub_gate_screen(missing)
+    opened_at = db.get_setting(click_key(user_id))
+    if confirm and sub_ok and click_delay_elapsed(opened_at, time.time()):
+        db.set_setting(access_key(user_id), "1")
+    if not sub_ok or not has_onboarding_access(user_id):
+        text, kb, photo_id = build_sub_gate_screen(missing, entry, opened=opened_at is not None)
         await render_screen(bot, user_id, text, kb, photo_id=photo_id, callback=callback)
         return
 
@@ -2609,117 +2601,52 @@ async def continue_start_after_rules(
     )
 
 
-@router.message(Command("rules"), F.chat.type == "private")
-async def cmd_rules(message: Message, bot: Bot, state: FSMContext) -> None:
-    await state.clear()
-    u = message.from_user
-    if not u:
-        return
-    db.upsert_user(u.id, u.username, u.full_name)
-    await show_rules_screen(bot, u.id)
-
-
-@router.callback_query(F.data.startswith("rules:accept:"))
-async def cb_rules_accept(callback: CallbackQuery, bot: Bot, state: FSMContext) -> None:
-    await state.clear()
+@router.callback_query(F.data.startswith("awards:open:"))
+async def cb_awards_open(callback: CallbackQuery, bot: Bot) -> None:
+    """Fallback for installations without a public Mini App domain."""
     u = callback.from_user
     if is_maintenance_blocked(u.id):
-        await callback.answer("△ Идут тех. работы", show_alert=True)
+        await callback.answer("Идут техработы", show_alert=True)
         return
-    db.upsert_user(u.id, u.username, u.full_name)
-    if not callback.data.startswith(f"rules:accept:{RULES_VERSION}:"):
-        await callback.answer("Правила обновлены. Ознакомьтесь с новой версией.")
-        await show_rules_screen(bot, u.id, callback)
-        return
-    if not rules_accepted(u.id):
-        db.set_setting(acceptance_key(u.id), str(int(time.time())))
-    await callback.answer("✓ Правила приняты")
+    record_click(db.conn, u.id, time.time())
+    await callback.answer("Нажми «Проголосовать» ещё раз, чтобы открыть заявку.", show_alert=True)
     entry = "shop" if callback.data.endswith(":shop") else "home"
-    await continue_start_after_rules(bot, u.id, entry, callback)
+    _, missing = await check_user_subscriptions(bot, u.id)
+    text, kb, photo = build_sub_gate_screen(missing, entry, opened=True)
+    await render_screen(bot, u.id, text, kb, photo_id=photo, callback=callback)
 
 
-@router.callback_query(F.data.startswith("rules:continue:"))
-async def cb_rules_continue(callback: CallbackQuery, bot: Bot, state: FSMContext) -> None:
-    await state.clear()
+@router.callback_query(F.data.startswith("awards:confirm:"))
+async def cb_awards_confirm(callback: CallbackQuery, bot: Bot) -> None:
     u = callback.from_user
     if is_maintenance_blocked(u.id):
-        await callback.answer("△ Идут тех. работы", show_alert=True)
+        await callback.answer("Идут техработы", show_alert=True)
         return
-    entry = "shop" if callback.data.endswith(":shop") else "home"
-    if not rules_accepted(u.id):
-        await callback.answer("Сначала прочитайте и примите правила", show_alert=True)
+    opened_at = db.get_setting(click_key(u.id))
+    if not has_onboarding_access(u.id) and not click_delay_elapsed(opened_at, time.time()):
+        tip = "Подожди 3 секунды и попробуй снова." if opened_at else "Сначала нажми «Проголосовать»."
+        await callback.answer(tip, show_alert=True)
         return
-    db.upsert_user(u.id, u.username, u.full_name)
-    await callback.answer("✓ Правила приняты")
-    await continue_start_after_rules(bot, u.id, entry, callback)
-
-
-@router.callback_query(F.data == "rules:decline")
-async def cb_rules_decline(callback: CallbackQuery, bot: Bot) -> None:
-    u = callback.from_user
-    if rules_accepted(u.id):
-        await callback.answer("Правила уже приняты. Управление данными — в поддержке.", show_alert=True)
-        return
-    await callback.answer("Правила не приняты")
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [styled_btn("Вернуться к правилам", callback_data="rules:show")],
-    ])
-    await render_screen(bot, u.id,
-        "○ <b>Правила не приняты</b>\n\n"
-        "Автоматизация чатов не будет обрабатывать сообщения до принятия правил. "
-        "Вы можете отключить Daruv в настройках Telegram или вернуться к условиям.",
-        kb, callback=callback)
-
-
-@router.callback_query(F.data == "rules:show")
-async def cb_rules_show(callback: CallbackQuery, bot: Bot) -> None:
     await callback.answer()
-    await show_rules_screen(bot, callback.from_user.id, callback)
+    db.upsert_user(u.id, u.username, u.full_name)
+    entry = "shop" if callback.data.endswith(":shop") else "home"
+    await continue_onboarding(bot, u.id, entry, callback, confirm=True)
 
 
-
-
-@router.callback_query(F.data == "sub:check")
-async def cb_sub_check(callback: CallbackQuery, bot: Bot) -> None:
+@router.callback_query(F.data.startswith("rules:") | (F.data == "sub:check"))
+async def cb_old_onboarding(callback: CallbackQuery, bot: Bot) -> None:
+    await callback.answer()
     u = callback.from_user
-    if not rules_accepted(u.id):
-        await callback.answer("Сначала ознакомьтесь с правилами Daruv")
-        await show_rules_screen(bot, u.id, callback)
-        return
     if is_maintenance_blocked(u.id):
-        await callback.answer("△ Идут тех. работы", show_alert=True)
         return
-
-    sub_ok, missing = await check_user_subscriptions(bot, u.id)
-    if not sub_ok:
-        await callback.answer(
-            "✕ Ты ещё не подписался на официальный канал и чат Daruv!",
-            show_alert=True,
-        )
-        text, kb, photo_id = build_sub_gate_screen(missing)
-        await render_screen(bot, u.id, text, kb, photo_id=photo_id, callback=callback)
-        return
-
-    prefs.record(db.conn,u.id,"onboarding")
-    await process_verified_referral(bot, u.id)
-    await callback.answer("✓ Подписка подтверждена!")
-
-    user_row = db.upsert_user(u.id, u.username, u.full_name)
-    await maybe_activate_trial(bot, u.id)
-    if user_row["is_connected"] or u.id == ADMIN_ID:
-        text, kb, photo_id = build_main_menu(u.id)
-    else:
-        text, kb, photo_id = build_onboarding_screen(u.id)
-    await render_screen(bot, u.id, text, kb, photo_id=photo_id, callback=callback)
+    db.upsert_user(u.id, u.username, u.full_name)
+    entry = "shop" if callback.data.endswith(":shop") else "home"
+    await continue_onboarding(bot, u.id, entry, callback)
 
 
 @router.callback_query(F.data == "check_connection")
 async def cb_check_connection(callback: CallbackQuery, bot: Bot) -> None:
     u = callback.from_user
-    if not rules_accepted(u.id):
-        await callback.answer("Сначала ознакомьтесь с правилами Daruv")
-        await show_rules_screen(bot, u.id, callback)
-        return
     sub_ok, missing = await check_user_subscriptions(bot, u.id)
     if not sub_ok:
         await callback.answer("✕ Сначала подпишись на канал и чат Daruv", show_alert=True)
@@ -2745,10 +2672,6 @@ async def cb_check_connection(callback: CallbackQuery, bot: Bot) -> None:
 async def cb_main_menu(callback: CallbackQuery, bot: Bot, state: FSMContext) -> None:
     await state.clear()
     u = callback.from_user
-    if not rules_accepted(u.id):
-        await callback.answer("Сначала ознакомьтесь с правилами Daruv")
-        await show_rules_screen(bot, u.id, callback)
-        return
     if is_maintenance_blocked(u.id):
         await callback.answer("△ Идут тех. работы", show_alert=True)
         return
@@ -7138,9 +7061,9 @@ async def cb_media_permission(callback: CallbackQuery, bot: Bot) -> None:
         return
     owner = db.get_user_by_connection(bc_id)
     if (not owner or owner["user_id"] != owner_id
-            or not rules_accepted(owner_id) or not db.has_plus(owner_id)
+            or not has_onboarding_access(owner_id) or not db.has_plus(owner_id)
             or is_maintenance_blocked(owner_id)):
-        await callback.answer("Проверьте подключение, правила и Daruv Plus.", show_alert=True)
+        await callback.answer("Проверьте подключение, доступ и Daruv Plus.", show_alert=True)
         return
     if db.get_mute(owner_id, chat_id):
         await callback.answer("Сначала снимите мут с собеседника.", show_alert=True)
@@ -7204,7 +7127,7 @@ async def _reply_media_notice(
             and source.chat.type == "private" and source.chat.id != owner_id
             and sender and not sender.is_bot and sender.id == source.chat.id
             and not getattr(source, "forward_origin", None)
-            and db.has_plus(owner_id) and rules_accepted(owner_id)):
+            and db.has_plus(owner_id) and has_onboarding_access(owner_id)):
         _prune_media_permission_requests(now)
         token = secrets.token_urlsafe(18)
         MEDIA_PERMISSION_REQUESTS[token] = (
@@ -7266,7 +7189,7 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     owner = db.get_user_by_connection(bc_id)
     if not owner:
         return
-    if not await ensure_business_rules(bot, owner["user_id"]):
+    if not await ensure_business_access(bot, owner["user_id"]):
         return
 
     owner_id = owner["user_id"]
@@ -7695,7 +7618,7 @@ async def on_edited_business_message(message: Message, bot: Bot) -> None:
     owner = db.get_user_by_connection(bc_id)
     if not owner:
         return
-    if not await ensure_business_rules(bot, owner["user_id"]):
+    if not await ensure_business_access(bot, owner["user_id"]):
         return
 
     owner_id = owner["user_id"]
@@ -7731,7 +7654,7 @@ async def on_deleted_business_messages(event: BusinessMessagesDeleted, bot: Bot)
     owner = db.get_user_by_connection(bc_id)
     if not owner:
         return
-    if not await ensure_business_rules(bot, owner["user_id"]):
+    if not await ensure_business_access(bot, owner["user_id"]):
         return
 
     owner_id = owner["user_id"]

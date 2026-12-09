@@ -21,7 +21,7 @@ import socket
 import sqlite3
 import daruv_ai
 import daruv_preferences as prefs
-from daruv_rules import RULES_VERSION, RULES_TEXT, acceptance_key
+from daruv_access import VOTE_URL, access_key, record_click
 import shutil
 import daruv_downloads
 import sys
@@ -660,7 +660,7 @@ async function openPeer(id){
 function closeChat(){CHAT_REQUEST++;$('view').classList.remove('on');$('adm').classList.remove('on');$('view').setAttribute('aria-hidden','true');$('adm').setAttribute('aria-hidden','true');$('tabs').classList.remove('hide');$('tabs').inert=false;$('shell').inert=false;$('mus').inert=false;try{tg.BackButton.hide()}catch(e){}var b=document.querySelector('#tabs button.on');if(b)b.focus()}
 
 /* Profile, plans and Telegram Stars payment. */
-function loadMe(){return api('/api/me').then(function(d){if(d.rules_accepted===false){location.replace('/rules?entry=app'+location.hash);return}if(ME&&ME.plus&&d.plus&&ME.plus.state!==d.plus.state){CHAT_EPOCH++;CHAT_FETCH=null;CHAT_LOADED=0;CHATS=null;recentThreads.clear();$('chats').innerHTML=''}ME=d;musSetup(d.music);renderMe();syncPrefs();if(!CHAT_FETCH&&!CHAT_LOADED&&d.plus&&d.plus.state!=='none')loadChats()}).catch(function(){var u=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user;ME=u?{name:u.first_name,username:u.username,photo:u.photo_url,id:u.id,plus:{state:'none'},offline:true}:null;renderMe()})}
+function loadMe(){return api('/api/me').then(function(d){if(d.access_required){location.replace('/access'+location.hash);return}if(ME&&ME.plus&&d.plus&&ME.plus.state!==d.plus.state){CHAT_EPOCH++;CHAT_FETCH=null;CHAT_LOADED=0;CHATS=null;recentThreads.clear();$('chats').innerHTML=''}ME=d;musSetup(d.music);renderMe();syncPrefs();if(!CHAT_FETCH&&!CHAT_LOADED&&d.plus&&d.plus.state!=='none')loadChats()}).catch(function(){var u=tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user;ME=u?{name:u.first_name,username:u.username,photo:u.photo_url,id:u.id,plus:{state:'none'},offline:true}:null;renderMe()})}
 function renderMe(){
   var d=ME;if(!d){$('me').innerHTML=empty('signal','Открой через Telegram','Твой профиль и подписка доступны в Mini App внутри бота.');return}
   var p=d.plus||{state:'none'},nm=d.name||'Пользователь',pill,big,mut,pc=0,btn;
@@ -931,58 +931,47 @@ function initUiGestures(){
 
 HTML_BYTES: bytes = prefs.render_style_examples(MINI_APP_HTML).encode("utf-8")
 
-RULES_PAGE_HTML = r"""<!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#111418"><title>Daruv · Правила</title>
+def awards_page() -> bytes:
+    return ("""<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Голосование · Daruv</title>
+<style>:root{color-scheme:dark;font:16px/1.5 system-ui;background:#101319;color:#f6f7fa}
+body{max-width:28rem;margin:20vh auto;padding:24px}a{color:#ffb6d3}</style>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<style>
-:root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0b0f13;color:#f6f7fa}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;background:radial-gradient(ellipse at 50% 0%,#483041 0%,#1b252e 37%,#0b0f13 80%);padding:calc(24px + env(safe-area-inset-top,0px)) 18px calc(24px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;justify-content:center}
-main{width:100%;max-width:440px;padding:24px;border-radius:32px;background:linear-gradient(150deg,#ffffff18,#ffffff06);border:1px solid #ffffff20;box-shadow:inset 0 1px 0 #ffffff26,0 24px 70px #0005;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
-.brand{font-size:13px;font-weight:700;letter-spacing:.18em;color:#ff9bc3;text-align:center;margin:4px 0 24px}.mark{width:68px;height:68px;border:1px solid #ffffff26;border-radius:24px;display:grid;place-items:center;margin:auto;background:linear-gradient(150deg,#ff7caa36,#ffffff0a);box-shadow:inset 0 1px 0 #fff3;color:#ff9bc3}
-h1{font-size:25px;line-height:1.15;letter-spacing:-.7px;margin:20px 0 10px;text-align:center}.lead{font-size:14px;line-height:1.5;color:#bac2ca;text-align:center;margin:0 0 22px}
-details{border:1px solid #ffffff20;border-radius:20px;background:#ffffff09;overflow:hidden;margin-bottom:12px}summary{cursor:pointer;list-style:none;padding:17px 18px;font-size:15px;font-weight:650;display:flex;align-items:center;justify-content:space-between}summary::-webkit-details-marker{display:none}summary::after{content:'+';font-size:20px;color:#ff9bc3}details[open] summary::after{content:'−'}.terms{font-size:13px;line-height:1.65;color:#d4d8df;padding:0 17px 17px;overflow-wrap:anywhere;white-space:pre-line}.terms b{color:#fff}.terms i{color:#b4bdc5}
-button{appearance:none;display:block;width:100%;min-height:50px;border-radius:19px;border:1px solid #ffffff19;font:600 15px/1.2 inherit;font-family:inherit;font-size:15px;font-weight:650;cursor:pointer;margin-top:10px;padding:13px;background:#ffffff0b;color:#f6f7fa;transition:opacity .15s,transform .15s}button:active{transform:scale(.985)}button:disabled{opacity:.42;cursor:default}#agree{background:linear-gradient(135deg,#ed3980,#c7256b);border-color:#ff8cb755;box-shadow:inset 0 1px 0 #ffffff32;color:#fff}.status{min-height:20px;margin:13px 0 0;font-size:12px;line-height:1.5;color:#bcc5cd;text-align:center}button[hidden]{display:none}
-@media(prefers-reduced-motion:reduce){button{transition:none}}
-</style></head>
-<body><main><div class="brand">DARUV</div><div class="mark" aria-hidden="true"><svg width="35" height="35" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg></div>
-<h1>Правила и<br>конфиденциальность</h1><p class="lead">Ознакомьтесь с условиями перед использованием Daruv. Подтверждение требуется один раз.</p>
-<details id="read"><summary>Прочитать</summary><div class="terms">__RULES_BODY__</div></details>
-<button id="agree" type="button" disabled>Согласен</button><button id="decline" type="button" disabled>Не согласен</button>
-<p class="status" id="status" role="status" aria-live="polite"></p></main>
+<h1>The Open Awards</h1><p id="status" role="status">Открываем заявку…</p>
+<a id="vote" hidden href="__VOTE_URL__">Открыть голосование</a>
 <script>
-(function(){
-const tg=window.Telegram&&window.Telegram.WebApp,init=tg&&tg.initData||'',read=document.getElementById('read'),agree=document.getElementById('agree'),decline=document.getElementById('decline'),status=document.getElementById('status');
-const raw=new URLSearchParams(location.search).get('entry'),entry=raw==='shop'||raw==='app'?raw:'home',version=__RULES_VERSION__;
-let loaded=false,reviewed=false,accepted=false,busy=false;
-try{tg.ready();tg.expand();tg.setHeaderColor('#111418');tg.setBackgroundColor('#111418')}catch(e){}
-function sync(){agree.disabled=busy||!loaded||(!reviewed&&!accepted);decline.disabled=busy||!loaded;decline.hidden=accepted;agree.textContent=accepted?'Продолжить':'Согласен'}
-function finish(){if(entry==='app'){location.replace('/'+location.hash);return}if(tg&&tg.close){tg.close();return}status.textContent='Вернитесь в чат Daruv.'}
-read.addEventListener('toggle',function(){if(read.open)reviewed=true;sync()});
-if(!init){status.textContent='Откройте эту страницу из чата Daruv в Telegram.';return}
-fetch('/api/rules',{headers:{'X-Init':init},cache:'no-store'}).then(function(r){if(!r.ok)throw Error();return r.json()}).then(function(d){if(d.version!==version)throw Error();accepted=!!d.accepted;loaded=true;status.textContent=accepted?'Правила уже приняты.':'Откройте текст правил, чтобы продолжить.';sync()}).catch(function(){status.textContent='Не удалось загрузить статус. Закройте и откройте страницу снова.'});
-agree.addEventListener('click',function(){if(accepted){finish();return}submit('accept')});
-decline.addEventListener('click',function(){submit('decline')});
-async function submit(decision){
- if(busy||!loaded||(decision==='accept'&&!reviewed))return;
- busy=true;sync();status.textContent='Сохранение…';
+(async function(){
+ const status=document.getElementById('status'), link=document.getElementById('vote');
  try{
-  const r=await fetch('/api/rules',{method:'POST',headers:{'X-Init':init,'Content-Type':'application/json'},body:JSON.stringify({version:version,decision:decision,entry:entry})});
-  if(!r.ok)throw Error();
-  const data=await r.json();accepted=!!data.accepted;
-  if(accepted){status.textContent=entry==='app'?'Правила приняты.':'Правила приняты. Вернитесь в чат и нажмите «Продолжить после принятия».';finish()}
-  else{status.textContent='Правила не приняты. Daruv не будет обрабатывать сообщения до подтверждения.';if(tg&&tg.close)tg.close()}
- }catch(e){status.textContent='Не удалось сохранить выбор. Попробуйте ещё раз.'}
- finally{busy=false;sync()}
-}
+   const tg=window.Telegram.WebApp;
+   tg.ready();
+   const r=await fetch('/api/awards/open',{method:'POST',headers:{'X-Init':tg.initData}});
+   if(!r.ok)throw Error();
+   status.textContent='После голосования вернись в Daruv и нажми «Проверить доступ».';
+   link.hidden=false;
+   tg.openTelegramLink(link.href);
+ }catch(e){
+   if(link.hidden)status.textContent='Открой эту страницу кнопкой «Проголосовать» в чате Daruv. Если связь прервалась, попробуй ещё раз.';
+ }
 })();
-</script></body></html>"""
+</script></html>""").replace("__VOTE_URL__", html.escape(VOTE_URL, quote=True)).encode("utf-8")
 
 
-def rules_page() -> bytes:
-    text = RULES_TEXT.split("\n\n", 1)[-1].replace("«Принимаю правила»", "«Согласен»")
-    return (RULES_PAGE_HTML.replace("__RULES_BODY__", text)
-            .replace("__RULES_VERSION__", str(RULES_VERSION)).encode("utf-8"))
+def access_page() -> bytes:
+    bot_url = "https://t.me/" + html.escape(BOT_USERNAME, quote=True) + "?start=access"
+    return f"""<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Доступ к Daruv</title>
+<style>
+:root {{color-scheme:dark;font:16px/1.5 system-ui;background:#101319;color:#f6f7fa}}
+body {{min-height:90vh;display:grid;place-items:center;margin:0;padding:16px}}
+main {{max-width:26rem;padding:24px;border-radius:24px;background:#1e242e}}
+h1 {{font-size:24px;margin:0}} a {{display:block;border-radius:14px;padding:12px;
+background:#f898bd;color:#23151c;font-weight:650;text-align:center;text-decoration:none}}
+</style><main><h1>Доступ к Daruv</h1>
+<p>Пройди шаги подписки и голосования в чате с ботом. Затем снова открой Mini App.</p>
+<a href="{bot_url}">Открыть Daruv в Telegram</a></main></html>""".encode("utf-8")
 
 
 SHARE_PAGE_HTML: str = r"""<!doctype html>
@@ -1775,8 +1764,10 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
             dl_match = re.fullmatch(r"/dl-file/([A-Za-z0-9_-]{43})", path)
             if dl_match:
                 return daruv_downloads.serve(self, dl_match.group(1))
-            if path == "/rules":
-                return self._send(200, rules_page(), "text/html; charset=utf-8", {
+            if path == "/awards":
+                return self._send(200, awards_page(), "text/html; charset=utf-8")
+            if path in ("/access", "/rules"):
+                return self._send(200, access_page(), "text/html; charset=utf-8", {
                     "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
                     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
                 })
@@ -1843,13 +1834,10 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
                 if not user:
                     return self._json({"error": "unauthorized"}, 401)
                 uid = int(user["id"])
-                accepted = setting_get(acceptance_key(uid)) is not None
-                if path == "/api/rules":
-                    return self._json({"version": RULES_VERSION, "accepted": accepted})
-                if not accepted:
+                if uid != ADMIN_ID and setting_get(access_key(uid)) is None:
                     if path == "/api/me":
-                        return self._json({"rules_accepted": False})
-                    return self._json({"error": "rules_required"}, 403)
+                        return self._json({"access_required": True})
+                    return self._json({"error": "access_required"}, 403)
                 if path.startswith("/api/admin/"):
                     if uid != ADMIN_ID:
                         return self._json({"error": "forbidden"}, 403)
@@ -2075,8 +2063,12 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
             if not user:
                 return self._json({"error": "unauthorized"}, 401)
             uid = int(user["id"])
-            if path != "/api/rules" and setting_get(acceptance_key(uid)) is None:
-                return self._json({"error": "rules_required"}, 403)
+            if path == "/api/awards/open":
+                with closing(db_connect()) as conn:
+                    record_click(conn, uid, time.time())
+                return self._json({"ok": True})
+            if uid != ADMIN_ID and setting_get(access_key(uid)) is None:
+                return self._json({"error": "access_required"}, 403)
             if path == "/api/admin/music":  # загрузка файла: тело — сам файл, не JSON
                 if uid != ADMIN_ID:
                     return self._json({"error": "forbidden"}, 403)
@@ -2108,18 +2100,6 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
                     raise ValueError
             except ValueError:
                 return self._json({"error": "bad_request"}, 400)
-            if path == "/api/rules":
-                decision = body.get("decision")
-                if body.get("version") != RULES_VERSION or decision not in ("accept", "decline"):
-                    return self._json({"error": "invalid_rules_choice"}, 400)
-                if decision == "accept":
-                    with closing(db_connect()) as conn, conn:
-                        conn.execute(
-                            "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
-                            (acceptance_key(uid), str(int(time.time()))),
-                        )
-                return self._json({"version": RULES_VERSION,
-                                   "accepted": setting_get(acceptance_key(uid)) is not None})
             if path == "/api/admin/backup/create":
                 if uid != ADMIN_ID:
                     return self._json({"error": "forbidden"}, 403)
