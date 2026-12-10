@@ -35,6 +35,7 @@ import daruv_ai
 import daruv_preferences as prefs
 from daruv_access import VOTE_URL, access_key, click_key, click_delay_elapsed, record_click
 import daruv_downloads
+from daruv_newcomers import Newcomers, member_status
 import subprocess
 import sys
 import tempfile
@@ -1359,6 +1360,7 @@ def create_database_backup_if_due(force: bool = False) -> Optional[str]:
 
 prepare_storage(STORAGE, allow_create=ALLOW_NEW_DATABASE)
 db = Database()
+newcomers = Newcomers(db.conn)
 logger.info("Хранилище Daruv: %s", DB_PATH)
 
 
@@ -2529,6 +2531,159 @@ async def on_business_connection(event: BusinessConnection, bot: Bot) -> None:
 # 2. КОМАНДА /start, ПРОВЕРКА ПОДПИСКИ, РЕФЕРАЛЫ И ГЛАВНОЕ МЕНЮ
 # ----------------------------------------------------------------------------
 
+
+def newcomer_keyboard(opened: bool = False) -> InlineKeyboardMarkup:
+    rows = []
+    for resource in get_required_resources():
+        if resource.get("url"):
+            label = "Подписаться на канал" if resource["kind"] == "channel" else "Вступить в чат"
+            rows.append([styled_btn(label, url=resource["url"])])
+    parsed = urlparse(MINIAPP_URL)
+    if parsed.scheme == "https" and parsed.netloc:
+        vote = {"web_app": WebAppInfo(url=f"https://{parsed.netloc}/awards")}
+    elif opened:
+        vote = {"url": VOTE_URL}
+    else:
+        vote = {"callback_data": "newcomers:vote"}
+    rows.append([styled_btn("Проголосовать", style="primary", **vote)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data == "newcomers:vote", F.message.chat.type == "private")
+async def cb_newcomer_vote(callback: CallbackQuery) -> None:
+    if is_maintenance_blocked(callback.from_user.id):
+        await callback.answer("Идут техработы", show_alert=True)
+        return
+    record_click(db.conn, callback.from_user.id, time.time())
+    await callback.answer("Нажми «Проголосовать», чтобы открыть заявку.")
+    await callback.message.edit_reply_markup(reply_markup=newcomer_keyboard(opened=True))
+
+
+def newcomer_resources():
+    resources = get_required_resources()
+    if {r["kind"] for r in resources} != {"channel", "chat"} or not all(r.get("url") for r in resources):
+        return []
+    return resources
+
+
+async def newcomer_subscription(bot: Bot, resources, user_id: int) -> Optional[bool]:
+    try:
+        queries = [
+            bot.get_chat_member(chat_id=int(raw) if raw.lstrip("-").isdigit() else raw, user_id=user_id)
+            for raw in (str(res["chat_id"]) for res in resources)
+        ]
+        people = await asyncio.wait_for(asyncio.gather(*queries), timeout=5)
+        states = [member_status(person) for person in people]
+        return all(states) if None not in states else None
+    except (TimeoutError, TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError,
+            TelegramRetryAfter, TelegramServerError):
+        return None
+
+
+@router.message(Command("newcomers_on", "newcomers_off", "newcomers_status"),
+                F.chat.type.in_({"group","supergroup"}))
+async def cmd_group_newcomers(message: Message, command: CommandObject, bot: Bot) -> None:
+    if not message.from_user or message.sender_chat or is_maintenance_blocked(message.from_user.id):
+        return
+    chat_id = message.chat.id
+    try:
+        admin = await bot.get_chat_member(chat_id=chat_id, user_id=message.from_user.id)
+        if admin.status not in {"creator","administrator"}:
+            return
+        if command.command == "newcomers_off":
+            newcomers.disable(chat_id)
+            await message.reply("Проверка новичков выключена.")
+            return
+        if command.command == "newcomers_status":
+            window = newcomers.window(chat_id)
+            if window:
+                left = max(1, (window[1]-int(time.time())+59)//60)
+                await message.reply(f"Проверка включена. Осталось {left} мин. Рекламный пост не нужен.")
+            else:
+                await message.reply("Проверка выключена. Включить: /newcomers_on@daruv_bot.")
+            return
+        hours = 12
+        if command.args:
+            parsed_hours = re.fullmatch(r"([0-9]{1,2})h?",command.args.strip().lower())
+            if not parsed_hours or not 1 <= int(parsed_hours[1]) <= 90:
+                await message.reply("Срок от 1 до 90 часов. Пример: /newcomers_on@daruv_bot 12")
+                return
+            hours = int(parsed_hours[1])
+        permissions = await bot.get_chat_member(chat_id=chat_id,user_id=bot.id)
+        if permissions.status != "creator" and not (
+            permissions.status == "administrator" and getattr(permissions,"can_delete_messages",False)
+        ):
+            await message.reply("Добавь Daruv в админы этой группы с правом «Удаление сообщений».")
+            return
+        resources = newcomer_resources()
+        if not resources:
+            await message.reply("В настройках Daruv нужны обязательные канал и чат со ссылками.")
+            return
+        for resource in resources:
+            allowed, _ = await check_bot_resource_access(bot,str(resource["chat_id"]))
+            if not allowed:
+                await message.reply("Не включено: Daruv не может проверять подписку на настроенный канал или чат.")
+                return
+        newcomers.enable(chat_id,hours)
+        await message.reply(
+            f"Проверка новичков включена на {hours} ч. Новичкам нужно подписаться на канал, "
+            "вступить в чат и открыть голосование в Daruv, прежде чем писать. Старых участников не трогаем."
+        )
+    except (TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter, TelegramServerError):
+        return
+
+
+@router.chat_member(F.chat.type.in_({"group","supergroup"}))
+async def on_daruv_group_member(event) -> None:
+    previous, current = event.old_chat_member,event.new_chat_member
+    if not current.user.is_bot and member_status(previous) is False and member_status(current) is True:
+        newcomers.joined(event.chat.id,current.user.id,int(event.date.timestamp()))
+
+
+@router.message(F.chat.type.in_({"group","supergroup"}), F.new_chat_members)
+async def on_daruv_group_join(message: Message) -> None:
+    for person in message.new_chat_members:
+        if not person.is_bot:
+            newcomers.joined(message.chat.id,person.id,int(message.date.timestamp()))
+
+
+@router.message(F.chat.type.in_({"group","supergroup"}),
+                F.content_type.in_({"text","photo","video","animation","audio","document","sticker",
+                                    "voice","video_note","contact","location","venue","dice","poll","game"}))
+async def moderate_daruv_newcomer(message: Message, bot: Bot) -> None:
+    actor, chat = message.from_user, message.chat.id
+    if not actor or actor.is_bot or message.sender_chat or is_maintenance_blocked(actor.id):
+        return
+    at = int(message.date.timestamp())
+    if not newcomers.pending(chat,actor.id,at):
+        return
+    resources = newcomer_resources()
+    if not resources:
+        return
+    try:
+        role = await bot.get_chat_member(chat_id=chat,user_id=actor.id)
+        if role.status != "member":
+            return
+        subscription = await newcomer_subscription(bot,resources,actor.id)
+        opened_vote = db.get_setting(click_key(actor.id)) is not None
+        decision = newcomers.decide(chat,actor.id,at,subscription,opened_vote)
+        if not decision.delete:
+            return
+        await message.delete()
+        if decision.notify:
+            name = "@"+actor.username if actor.username else actor.first_name
+            mention = f'<a href="tg://user?id={actor.id}">{html.escape(name)}</a>'
+            link = f"https://t.me/{BOT_USERNAME}?start=group_newcomer"
+            await bot.send_message(
+                chat, f"{mention}, для начала зайди в Daruv по кнопке ниже. Подпишись на канал, "
+                "вступи в чат и открой голосование. Как сделаешь, можешь сразу писать сюда.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[styled_btn("Открыть Daruv",url=link)]]),
+            )
+            newcomers.mark_notified(chat,actor.id)
+    except (TelegramBadRequest, TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter, TelegramServerError):
+        return
+
+
 @router.message(CommandStart(), F.chat.type == "private")
 async def cmd_start(
     message: Message, command: CommandObject, bot: Bot, state: FSMContext
@@ -2550,6 +2705,13 @@ async def cmd_start(
     prefs.record(db.conn,u.id,"start")
     # Обработка реферального параметра (/start ref_123456)
     arg = (command.args or "").strip()
+    if arg == "group_newcomer":
+        await message.answer(
+            "Подпишись на канал, вступи в чат и открой голосование. "
+            "Потом просто вернись в группу и напиши. Дополнительной кнопки нет.",
+            reply_markup=newcomer_keyboard(opened=db.get_setting(click_key(u.id)) is not None),
+        )
+        return
     if first_visit and arg.startswith("ref_"):
         ref_str = arg[4:]
         if ref_str.isdigit():
