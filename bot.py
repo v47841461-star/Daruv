@@ -1975,20 +1975,19 @@ def build_sub_gate_screen(missing: list[dict[str, str]], entry: str = "home", *,
     status_lines: list[str] = []
     for res in all_res:
         mark = "○" if res["kind"] in missing_kinds else "✓"
-        state_word = "нужно подписаться" if res["kind"] in missing_kinds else "подписка есть"
+        if res["kind"] == "channel":
+            state_word = "подписка обязательна" if res["kind"] in missing_kinds else "подписка есть"
+        else:
+            state_word = "вступление обязательно" if res["kind"] in missing_kinds else "ты уже в чате"
         status_lines.append(f"{mark} <b>{res['title']}</b> — <i>{state_word}</i>")
 
-    status_lines.append("🗳 <b>The Open Awards</b> — проголосуй за VPN.")
     text = (
         f"◈ <b>Доступ к @{BOT_USERNAME}</b>\n\n"
-        + "\n".join(status_lines)
-        + "\n\nЗатем вернись сюда и нажми «Проверить доступ»."
+        "🗳 <b>Сначала проголосуй за VPN</b> на The Open Awards.\n"
+        + ("\n" + "\n".join(status_lines) + "\n" if status_lines else "")
+        + "\nВернись сюда и нажми «Проверить доступ»."
     )
     rows: list[list[InlineKeyboardButton]] = []
-    for res in all_res:
-        if res.get("url"):
-            label = "Подписаться на канал" if res["kind"] == "channel" else "Вступить в чат"
-            rows.append([styled_btn(label, style="primary", url=res["url"])])
     parsed = urlparse(MINIAPP_URL)
     if parsed.scheme == "https" and parsed.netloc:
         vote_action = {"web_app": WebAppInfo(url=f"https://{parsed.netloc}/awards")}
@@ -1997,6 +1996,10 @@ def build_sub_gate_screen(missing: list[dict[str, str]], entry: str = "home", *,
     else:
         vote_action = {"callback_data": f"awards:open:{entry}"}
     rows.append([styled_btn("🗳 Проголосовать", style="primary", **vote_action)])
+    for res in all_res:
+        if res.get("url"):
+            label = "Подписаться на канал" if res["kind"] == "channel" else "Вступить в чат"
+            rows.append([styled_btn(label, style="primary", url=res["url"])])
     rows.append([styled_btn("✓ Проверить доступ", style="success",
                             callback_data=f"awards:confirm:{entry}")])
     rows.append([styled_btn("Нужна помощь",callback_data="feedback:ask")])
