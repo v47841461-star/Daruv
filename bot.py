@@ -2529,6 +2529,79 @@ async def on_business_connection(event: BusinessConnection, bot: Bot) -> None:
 # 2. КОМАНДА /start, ПРОВЕРКА ПОДПИСКИ, РЕФЕРАЛЫ И ГЛАВНОЕ МЕНЮ
 # ----------------------------------------------------------------------------
 
+
+def pdi_group_enabled() -> bool:
+    return len(os.getenv("PDI_DARUV_KEY", "")) >= 32
+
+
+class _PdiNoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def send_pdi_confirmation(code: str, user_id: int) -> str:
+    key = os.getenv("PDI_DARUV_KEY", "")
+    if len(key) < 32:
+        return "unavailable"
+    request = Request(
+        "https://bot-1796896166-7433-ososs.bothost.tech/api/v1/daruv-confirm",
+        json.dumps({"code": code, "user_id": user_id}).encode(),
+        {"Content-Type": "application/json", "Authorization": "Bearer " + key},
+        method="POST",
+    )
+    try:
+        with build_opener(_PdiNoRedirect()).open(request, timeout=9) as response:
+            result = json.loads(response.read(1024))
+            return result["status"] if result.get("status") in {"ok", "missing", "inactive"} else "unavailable"
+    except (OSError, ValueError, TypeError, KeyError):
+        return "unavailable"
+
+
+def pdi_group_keyboard(code: str, vote_opened: bool = False) -> InlineKeyboardMarkup:
+    rows = []
+    for resource in get_required_resources():
+        if resource.get("url"):
+            label = "Подписаться на канал" if resource["kind"] == "channel" else "Вступить в чат"
+            rows.append([styled_btn(label, url=resource["url"])])
+    rows.append([styled_btn("Проголосовать", url=VOTE_URL) if vote_opened else
+                 styled_btn("Открыть голосование", callback_data=f"pdi:vote:{code}")])
+    rows.append([styled_btn("Я выполнил", style="success", callback_data=f"pdi:done:{code}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data.startswith("pdi:"), F.message.chat.type == "private")
+async def cb_pdi_group_task(callback: CallbackQuery) -> None:
+    match = re.fullmatch(r"pdi:(vote|done):([A-Za-z0-9_-]{22})", callback.data or "")
+    user_id = callback.from_user.id
+    if not match or not pdi_group_enabled() or is_maintenance_blocked(user_id):
+        await callback.answer("Проверка сейчас недоступна.", show_alert=True)
+        return
+    action, code = match.groups()
+    setting = f"pdi-group:{user_id}"
+    state = db.get_setting(setting)
+    if state not in {f"{code}:started", f"{code}:vote"}:
+        await callback.answer("Открой свежую ссылку из рекламного поста.", show_alert=True)
+        return
+    if action == "vote":
+        db.set_setting(setting, f"{code}:vote")
+        await callback.answer()
+        await callback.message.edit_reply_markup(reply_markup=pdi_group_keyboard(code, True))
+        return
+    if state != f"{code}:vote":
+        await callback.answer("Сначала открой голосование.", show_alert=True)
+        return
+    await callback.answer()
+    status = await asyncio.to_thread(send_pdi_confirmation, code, user_id)
+    messages = {
+        "ok": "✓ Подписка и вступление подтверждены. Теперь можешь писать в группе. Сам голос бот не проверяет.",
+        "missing": "Подписка или вступление не подтверждены. Проверь канал и чат, затем нажми «Я выполнил» ещё раз.",
+        "inactive": "Этот рекламный пост уже не активен. Открой актуальный пост в группе.",
+        "unavailable": "Сейчас не удалось проверить подписки. Попробуй чуть позже.",
+    }
+    await callback.message.answer(messages[status])
+
+
+
 @router.message(CommandStart(), F.chat.type == "private")
 async def cmd_start(
     message: Message, command: CommandObject, bot: Bot, state: FSMContext
@@ -2550,6 +2623,18 @@ async def cmd_start(
     prefs.record(db.conn,u.id,"start")
     # Обработка реферального параметра (/start ref_123456)
     arg = (command.args or "").strip()
+    if pdi_group_enabled() and re.fullmatch(r"pdi_[A-Za-z0-9_-]{22}",arg):
+        code = arg[4:]
+        setting = f"pdi-group:{u.id}"
+        opened = db.get_setting(setting) == f"{code}:vote"
+        if not opened:
+            db.set_setting(setting, f"{code}:started")
+        await message.answer(
+            "Чтобы писать в группе, подпишись на канал, вступи в чат, открой голосование "
+            "и нажми «Я выполнил». Мы проверяем подписки и открытие шага, но не сам голос.",
+            reply_markup=pdi_group_keyboard(code,opened),
+        )
+        return
     if first_visit and arg.startswith("ref_"):
         ref_str = arg[4:]
         if ref_str.isdigit():
