@@ -1,0 +1,34 @@
+name: Publish two-file Daruv deployment
+on:
+  push:
+    branches: [prepare-bothost-two-files]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Build and verify the two-file distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init source
+          cd source
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          PYTHONDONTWRITEBYTECODE=1 python tools/build_two_files.py "$RUNNER_TEMP/Daruv-2-files.zip"
+          O="$RUNNER_TEMP/daruv-release"
+          mkdir "$O"
+          unzip -q "$RUNNER_TEMP/Daruv-2-files.zip" -d "$O"
+          test "$(ls -1 "$O" | paste -sd ' ')" = "bot.py miniappdaruv.py"
+          git -C "$O" init -b bothost-two-files
+          git -C "$O" config user.name "github-actions[bot]"
+          git -C "$O" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$O" add bot.py miniappdaruv.py
+          git -C "$O" commit -m "Daruv deployment from ${GITHUB_SHA}"
+          git -C "$O" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          gh auth setup-git
+          git -C "$O" push origin HEAD:refs/heads/bothost-two-files
