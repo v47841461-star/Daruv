@@ -2205,7 +2205,7 @@ def build_commands_plus(has_plus: bool) -> tuple[str, InlineKeyboardMarkup]:
         "<code>.antimute</code> · <code>.save</code> · <code>.react 🔥</code> · "
         "<code>.clear 10</code> · <code>.export</code></blockquote>\n"
         "<b>Daruv AI · Plus</b>\n"
-        "<blockquote><code>.ai вопрос</code> — спросить в боте.\n<code>.ai</code> ответом в чате — получить черновик.\n<code>.ai on</code> · <code>.ai off</code> — автоответы. Z.ai получит до 6 сообщений этого чата за сутки с согласия собеседника.</blockquote>\n"
+        "<blockquote><code>.ai вопрос</code> — спросить в боте.\n<code>.ai</code> ответом в чате — получить черновик.\n<code>.ai on</code> · <code>.ai off</code> — автоответы. В новых чатах Daruv выбирает ответ на сервере, не отправляя переписку в Z.ai.</blockquote>\n"
         "<b>Голос и перевод</b>\n<blockquote><code>.tts Привет</code> · "
         "<code>.stt en</code> · <code>.tr ru</code></blockquote>\n"
         "<b>Поделиться</b>\n<blockquote><code>.photo</code> · <code>.geo</code></blockquote>"
@@ -6541,8 +6541,8 @@ async def private_daruv_ai(message: Message, bot: Bot) -> None:
             "Напиши <code>.ai Как вежливо перенести встречу?</code>\n"
             "Текст после команды передаётся Z.ai. Не отправляй личные данные.\n\n"
             "В подключённом чате ответь на реплику командой <code>.ai</code>, и я пришлю сюда спокойный черновик. "
-            "<code>.ai on</code> включает автоответы после согласия собеседника. "
-            "Z.ai получит до 6 текстовых сообщений этого чата за сутки. Остановка — <code>.ai off</code>."
+            "<code>.ai on</code> сразу включает автоответы в этом чате. "
+            "В новых чатах Z.ai создаёт варианты без доступа к переписке, Daruv подбирает ответ локально. Остановка — <code>.ai off</code>."
         )
         return
     question = parts[1].strip()
@@ -7418,7 +7418,7 @@ def _ai_allowed(uid, cid, bc):
 
 def _ai_current(uid, cid, bc, session, target, previous, auto):
     r=daruv_ai.room(db.conn,uid,cid,bc)
-    if not (r and r["accepted"] and r["session"]==session and _ai_allowed(uid,cid,bc)):
+    if not (r and r["session"]==session and _ai_allowed(uid,cid,bc)):
         return False
     if auto and (r["mode"]!="auto" or r["last"]!=target):
         return False
@@ -7472,7 +7472,17 @@ async def _ai_generate(bot,uid,cid,bc,session,target,auto):
                 await asyncio.sleep(5)
                 if not current():
                     return
-        result=await asyncio.to_thread(daruv_ai.complete,previous[1],"auto" if auto else "draft")
+        active=daruv_ai.room(db.conn,uid,cid,bc)
+        if not active or active["session"]!=session:
+            return
+        if active["local_only"]:
+            replies=await asyncio.to_thread(daruv_ai.fresh_replies,auto)
+            result=daruv_ai.choose_reply(previous[1],replies)
+        elif active["accepted"]==1:
+            # Previously opted-in sessions keep only their existing scope until .ai off.
+            result=await asyncio.to_thread(daruv_ai.complete,previous[1],"auto" if auto else "draft")
+        else:
+            return
         if not current():
             return
         if auto:
@@ -7548,21 +7558,11 @@ async def _ai_business(bot,message,uid,cid,bc,out):
             r=daruv_ai.room(db.conn,uid,cid,bc)
         if option in ("off","выкл","нет","no","стоп"):
             _ai_drop(uid,cid)
-            if daruv_ai.stop_room(db.conn,uid,cid):
-                with suppress(Exception):
-                    await _ai_chat(bot,bc,cid,"✦ Daruv AI выключен для этого чата.")
-            elif out:
-                await _ai_notice(bot,uid,"В этом чате Daruv AI уже выключен.")
+            stopped=daruv_ai.stop_room(db.conn,uid,cid)
+            if out or stopped:
+                await _ai_notice(bot,uid,"Daruv AI в этом чате выключен." if stopped else "В этом чате Daruv AI уже выключен.")
             return True
         if not out:
-            if not r or r["accepted"] or option not in ("да","yes","ok") or not _ai_allowed(uid,cid,bc):
-                return True
-            if not daruv_ai.accept_room(db.conn,uid,cid,bc,r["session"],mid):
-                return True
-            if r["mode"]=="auto":
-                await _ai_chat(bot,bc,cid,"✦ Daruv AI включён. Буду отвечать на новые сообщения. Остановить — .ai off")
-            else:
-                _ai_queue(bot,uid,cid,bc,r["session"],r["target"],False)
             return True
         if not db.has_plus(uid):
             await bot.send_message(uid,"Daruv AI доступен с Plus.",reply_markup=_buy_keyboard())
@@ -7571,7 +7571,9 @@ async def _ai_business(bot,message,uid,cid,bc,out):
             await _ai_notice(bot,uid,"AI недоступен. Проверь настройки Z.ai, подключение и мут.")
             return True
         if option in ("status","статус"):
-            state=("ожидает согласия" if not r["accepted"] else "автоответы" if r["mode"]=="auto" else "черновики") if r else "выключен"
+            state=("автоответы" if r["mode"]=="auto" else "черновики") if r else "выключен"
+            if r:
+                state+=" · "+("локальный подбор" if r["local_only"] else "с контекстом Z.ai")
             await _ai_notice(bot,uid,"Daruv AI в этом чате — "+state+".")
             return True
         auto=option in ("on","вкл")
@@ -7599,24 +7601,14 @@ async def _ai_business(bot,message,uid,cid,bc,out):
                 await _ai_notice(bot,uid,"Отправь .ai ответом на новое входящее сообщение или напиши .ai и свой вопрос.")
                 return True
             target=ctx[0]
-        if r and r["accepted"] and (not auto or r["mode"]=="auto"):
-            if auto:
-                await _ai_notice(bot,uid,"В этом чате автоответы уже включены. Остановить — .ai off")
-            else:
-                _ai_queue(bot,uid,cid,bc,r["session"],target,False)
-            return True
-        if r and not r["accepted"] and time.time()-r["created"]<60:
-            await _ai_notice(bot,uid,"Запрос уже в чате. Жду от собеседника .ai да или .ai нет.")
-            return True
-        session=daruv_ai.request_room(db.conn,uid,cid,bc,"auto" if auto else "draft",target)
-        purpose="отвечать автоматически на новые сообщения и готовить черновики" if auto else "готовить черновики по запросу владельца"
-        try:
-            await _ai_chat(bot,bc,cid,"✦ Daruv AI · Запрос согласия\nМожно "+purpose+
-                "? Для ответа Z.ai получит до 6 текстовых сообщений из этого чата за последние сутки, включая выбранное. "
-                "Без фото и файлов.\n\nВ течение 10 минут напиши .ai да или .ai нет. Отозвать согласие в любой момент — .ai off")
-        except Exception:
-            daruv_ai.stop_room(db.conn,uid,cid,session)
-            await _ai_notice(bot,uid,"Не удалось запросить согласие. Проверь права на отправку и дождись нового входящего сообщения.")
+        if r and (not auto or r["mode"]=="auto"):
+            session=r["session"]
+        else:
+            session=daruv_ai.request_room(db.conn,uid,cid,bc,"auto" if auto else "draft",target,mid=mid)
+        if auto:
+            await _ai_notice(bot,uid,"Автоответы включены в этом чате. Остановить — .ai off")
+        else:
+            _ai_queue(bot,uid,cid,bc,session,target,False)
         return True
     if not db.has_plus(uid):
         if r:
@@ -7626,13 +7618,13 @@ async def _ai_business(bot,message,uid,cid,bc,out):
         _ai_drop(uid,cid)
     eligible=_ai_plain(message)
     fresh=eligible and daruv_ai.remember_text(db.conn,uid,cid,bc,mid)
-    if out or not r or not r["accepted"] or r["mode"]!="auto":
+    if out or not r or r["mode"]!="auto":
         return False
     if not fresh or mid<=r["last"] or not _ai_allowed(uid,cid,bc):
         return True
     with db.conn:
         claimed=db.conn.execute("""UPDATE daruv_dialog SET last_handled=? WHERE owner_id=? AND chat_id=?
-            AND session=? AND accepted=1 AND last_handled<?""",(mid,uid,cid,r["session"],mid)).rowcount
+            AND session=? AND (local_only=1 OR accepted=1) AND last_handled<?""",(mid,uid,cid,r["session"],mid)).rowcount
     if claimed:
         _ai_queue(bot,uid,cid,bc,r["session"],mid,True)
     return True
