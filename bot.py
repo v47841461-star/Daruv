@@ -6537,9 +6537,9 @@ async def private_daruv_ai(message: Message, bot: Bot) -> None:
     parts = normalize_dot_command(message.text.strip()).split(maxsplit=1)
     if len(parts) < 2 or parts[1].strip().lower() in ("on","off","status"):
         await message.answer(
-            "✦ <b>Daruv AI</b> · GLM-4.7-Flash\n"
+            "✦ <b>Daruv AI</b>\n"
             "Напиши <code>.ai Как вежливо перенести встречу?</code>\n"
-            "Текст после команды передаётся Z.ai. Не отправляй личные данные.\n\n"
+            "Текст вопроса получает Gemini или Z.ai. При сбое Gemini вопрос может быть повторно отправлен в Z.ai. Не отправляй личные данные.\n\n"
             "В подключённом чате ответь на реплику командой <code>.ai</code>, и я пришлю сюда спокойный черновик. "
             "<code>.ai on</code> сразу включает автоответы в этом чате. "
             "В новых чатах Z.ai создаёт варианты без доступа к переписке, Daruv подбирает ответ локально. Остановка — <code>.ai off</code>."
@@ -6550,8 +6550,8 @@ async def private_daruv_ai(message: Message, bot: Bot) -> None:
         await message.answer(f"Сократи вопрос до {daruv_ai.MAX_INPUT} символов.")
         return
     try:
-        daruv_ai.reserve(db.conn, uid)
-        answer = await asyncio.to_thread(daruv_ai.complete, question)
+        daruv_ai.reserve(db.conn, uid, direct=True)
+        answer = await asyncio.to_thread(daruv_ai.complete, question, direct=True)
     except daruv_ai.AIError as exc:
         await message.answer(str(exc), parse_mode=None)
         return
