@@ -32,7 +32,8 @@ import socket
 import sqlite3
 import shutil
 import miniappdaruv  # Load bundled Daruv modules.
-import daruv_ai
+import daruv_auto
+import daruv_partners as partners
 import daruv_preferences as prefs
 from daruv_access import VOTE_URL, access_key, click_key, click_delay_elapsed, record_click
 import daruv_downloads
@@ -2069,6 +2070,7 @@ def build_onboarding_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, Op
             [styled_btn("◈ Перейти в меню (Admin)", style="danger", callback_data="menu")]
         )
 
+    rows.extend(partner_buttons())
     rows.append([styled_btn("Не получается подключить",callback_data="feedback:ask")])
     photo_id = db.get_screen_photo("connect")
     return text, InlineKeyboardMarkup(inline_keyboard=rows), photo_id
@@ -2104,6 +2106,7 @@ def build_main_menu(user_id: int) -> tuple[str, InlineKeyboardMarkup, Optional[s
     hide_admin = is_tiktok_mode() and db.get_bool_setting("tiktok_hide_admin", False)
     if user_id == ADMIN_ID and not hide_admin:
         rows.append([styled_btn("◈ Админ меню", callback_data="admin")])
+    rows.extend(partner_buttons())
     rows.extend(miniapp_row())  # всегда в самом низу
 
     photo_id = db.get_screen_photo("menu")
@@ -2204,8 +2207,6 @@ def build_commands_plus(has_plus: bool) -> tuple[str, InlineKeyboardMarkup]:
         "<blockquote expandable>△ Удалёнки — сохранённые удалённые сообщения\n"
         "<code>.antimute</code> · <code>.save</code> · <code>.react 🔥</code> · "
         "<code>.clear 10</code> · <code>.export</code></blockquote>\n"
-        "<b>Daruv AI · Plus</b>\n"
-        "<blockquote><code>.ai вопрос</code> — спросить в боте.\n<code>.ai</code> ответом в чате — получить черновик.\n<code>.ai on</code> · <code>.ai off</code> — автоответы. В новых чатах Daruv выбирает ответ на сервере, не отправляя переписку в Z.ai.</blockquote>\n"
         "<b>Голос и перевод</b>\n<blockquote><code>.tts Привет</code> · "
         "<code>.stt en</code> · <code>.tr ru</code></blockquote>\n"
         "<b>Поделиться</b>\n<blockquote><code>.photo</code> · <code>.geo</code></blockquote>"
@@ -2344,7 +2345,7 @@ async def require_onboarding(handler, event, data):
         if event.chat.type != "private" or event.successful_payment or not event.from_user:
             return await handler(event, data)
         command = (event.text or "").partition(" ")[0].partition("@")[0]
-        if command == "/start":
+        if command in ("/start", "/partner", "/partners"):
             return await handler(event, data)
     elif (event.data or "").startswith(("awards:", "rules:", "feedback:")) or event.data == "sub:check":
         return await handler(event, data)
@@ -2501,9 +2502,6 @@ async def on_business_connection(event: BusinessConnection, bot: Bot) -> None:
     """
     user = event.user
     db.upsert_user(user.id, user.username, user.full_name)
-    with db.conn:
-        db.conn.execute("DELETE FROM daruv_dialog WHERE owner_id=? AND (bc<>? OR ?=0)",
-                        (user.id,event.id,int(event.is_enabled)))
     db.set_connection(user.id, event.id, event.is_enabled)
 
     if event.is_enabled:
@@ -2690,6 +2688,37 @@ async def moderate_daruv_newcomer(message: Message, bot: Bot) -> None:
         return
 
 
+def partner_buttons():
+    if not MINIAPP_URL.startswith("https://"):
+        return []
+    base = MINIAPP_URL.rstrip("/") + "/partners"
+    return [[styled_btn("Партнёрка",web_app=WebAppInfo(url=base)),
+             styled_btn("Правила",web_app=WebAppInfo(url=base+"?rules"))]]
+
+
+@router.message(Command("partner", "partners"), F.chat.type == "private")
+async def partner_menu(message: Message):
+    u = message.from_user
+    if is_maintenance_blocked(u.id):
+        return await message.answer("Идут технические работы. Попробуй позже.")
+    db.upsert_user(u.id,u.username,u.full_name)
+    balance=partners.account(db.conn,u.id)
+    value=balance['available']
+    held=balance['held']
+    rows=partner_buttons()
+    rows.append([styled_btn("Скопировать ссылку",copy_text=CopyTextButton(text="https://t.me/daruv_bot")),
+                 styled_btn("Поддержка",callback_data="support:start")])
+    await message.answer(
+        "<b>Партнёрка Daruv</b>\n\n"
+        "Сними видео с #daruv_bot, добавь ссылку на бота в профиль. "
+        "В середине каждой минуты вставь баннер на 6 секунд с озвучкой без зелёного фона.\n\n"
+        "<b>10 ₽ за 1 000 просмотров</b> после проверки. Вывод от 8 000 просмотров (80 ₽).\n"
+        f"Доступно {value//100},{value%100:02d} ₽ · в заявке {held//100},{held%100:02d} ₽\n\n"
+        + ("Проверка роликов и выплат во вкладке «Проверка»." if u.id==ADMIN_ID else
+           "Открой кабинет, чтобы добавить видео и отслеживать заявки."),
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+
+
 @router.message(CommandStart(), F.chat.type == "private")
 async def cmd_start(
     message: Message, command: CommandObject, bot: Bot, state: FSMContext
@@ -2711,6 +2740,8 @@ async def cmd_start(
     prefs.record(db.conn,u.id,"start")
     # Обработка реферального параметра (/start ref_123456)
     arg = (command.args or "").strip()
+    if arg == "partner":
+        return await partner_menu(message)
     if arg == "group_newcomer":
         await message.answer(
             "Подпишись на канал, вступи в чат и открой голосование. "
@@ -3738,12 +3769,12 @@ async def native_preferences(callback: CallbackQuery,state: FSMContext) -> None:
     back=styled_btn("Назад",callback_data="prefs:home")
     if action=="reply":
         await state.set_state(PreferenceStates.reply)
-        mode=daruv_ai.auto_mode(db.conn,uid)
+        mode=daruv_auto.auto_mode(db.conn,uid)
         value=html.escape(mode["text"]) if mode["delayed"] else "Выключен"
         text=f"<b>Автоответ через 5 минут</b>\n{value}\n\nПришли новый текст, до 500 символов."
         rows=[[styled_btn("Выключить",callback_data="prefs:off"),back]]
     elif action=="off":
-        daruv_ai.save_auto_settings(db.conn,uid,{"section":"home","text":"","delayed":False,"delay_minutes":5})
+        daruv_auto.save_auto_settings(db.conn,uid,{"section":"home","text":"","delayed":False,"delay_minutes":5})
         text="Автоответчик выключен.";rows=[[back]]
     elif action=="styles":
         text="<b>Стиль сообщения</b>\nВыбранный стиль применяется к твоим обычным исходящим сообщениям в подключённых чатах."
@@ -3770,7 +3801,7 @@ async def native_reply_text(message: Message,state: FSMContext) -> None:
     text=message.text.strip()
     if not text or len(text)>500:
         await message.answer("Пришли от 1 до 500 символов.");return
-    daruv_ai.save_auto_settings(db.conn,message.from_user.id,{"section":"home","text":text,"delayed":True,"delay_minutes":5})
+    daruv_auto.save_auto_settings(db.conn,message.from_user.id,{"section":"home","text":text,"delayed":True,"delay_minutes":5})
     await state.clear()
     await message.answer("Автоответ сохранён. Он сработает через 5 минут без ответа.",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[styled_btn("Настройки",callback_data="prefs:home")]]))
 
@@ -5377,7 +5408,7 @@ async def handle_free_command(
         return
 
 
-_KNOWN_CMD_SET = {".ai"} | frozenset(KNOWN_OWNER_CMDS) | frozenset(FREE_ALIASES)
+_KNOWN_CMD_SET = frozenset(KNOWN_OWNER_CMDS) | frozenset(FREE_ALIASES)
 
 
 def normalize_dot_command(text: str) -> str:
@@ -5478,7 +5509,8 @@ def _pack_init_tables() -> None:
 
 
 _pack_init_tables()
-daruv_ai.init_schema(db.conn)
+daruv_auto.init_schema(db.conn)
+partners.init(db.conn)
 prefs.ensure(db.conn)
 
 
@@ -5747,7 +5779,7 @@ async def deliver_auto_reply(bot, owner_id, chat_id, bc_id, due_ts, text):
     try:
         await _pk_say(bot, bc_id, chat_id, html.escape(text))
     except TelegramRetryAfter as exc:
-        daruv_ai.auto_retry(db.conn, owner_id, chat_id, due_ts, int(time.time()) + max(1, int(exc.retry_after)))
+        daruv_auto.auto_retry(db.conn, owner_id, chat_id, due_ts, int(time.time()) + max(1, int(exc.retry_after)))
     except Exception as exc:
         logger.warning("Auto reply delivery failed (%s)", type(exc).__name__)
 
@@ -5759,15 +5791,15 @@ async def pack_on_peer_message(
     if not sender or getattr(message, "sender_business_bot", None) or getattr(sender, "is_bot", False):
         return
     plus = db.has_plus(owner_id)
-    mode = daruv_ai.auto_mode(db.conn, owner_id)
+    mode = daruv_auto.auto_mode(db.conn, owner_id)
     if chat_id > 0 and sender.id == chat_id:
-        if plus and daruv_ai.auto_is_inactive(db.conn, owner_id, mode):
+        if plus and daruv_auto.auto_is_inactive(db.conn, owner_id, mode):
             now = int(time.time())
-            if daruv_ai.auto_queue(db.conn, owner_id, chat_id, bc_id, now, immediate=True):
+            if daruv_auto.auto_queue(db.conn, owner_id, chat_id, bc_id, now, immediate=True):
                 await deliver_auto_reply(bot, owner_id, chat_id, bc_id, now, mode["text"])
             return
         if mode["delayed"]:
-            daruv_ai.auto_queue(db.conn, owner_id, chat_id, bc_id)
+            daruv_auto.auto_queue(db.conn, owner_id, chat_id, bc_id)
             return
 # ---------- планировщик (.later / .remind / .bday) ----------
 
@@ -5787,12 +5819,12 @@ async def pack_scheduler_loop(bot: Bot) -> None:
                 last_billing = time.time()
                 await billing_reminders(bot)
             now = int(time.time())
-            for uid, chat_id, bc_id, due_ts in daruv_ai.auto_due(db.conn, now):
-                mode = daruv_ai.auto_mode(db.conn, uid)
+            for uid, chat_id, bc_id, due_ts in daruv_auto.auto_due(db.conn, now):
+                mode = daruv_auto.auto_mode(db.conn, uid)
                 owner = db.get_user(uid)
-                enabled = mode["delayed"] or (db.has_plus(uid) and daruv_ai.auto_is_inactive(db.conn, uid, mode))
+                enabled = mode["delayed"] or (db.has_plus(uid) and daruv_auto.auto_is_inactive(db.conn, uid, mode))
                 valid = enabled and owner and owner["business_connection_id"] == bc_id and not db.get_mute(uid, chat_id)
-                if daruv_ai.auto_claim(db.conn, uid, chat_id, due_ts) and valid:
+                if daruv_auto.auto_claim(db.conn, uid, chat_id, due_ts) and valid:
                     await deliver_auto_reply(bot, uid, chat_id, bc_id, due_ts, mode["text"])
             rows = db.conn.execute(
                 "SELECT * FROM pk_scheduled WHERE run_at <= ? ORDER BY run_at LIMIT 50", (now,)
@@ -6520,45 +6552,6 @@ async def handle_download(
 
 
 @router.message(StateFilter(None), F.chat.type == "private",
-                F.text.regexp(r"(?i)^(?:[.]\s*ai|[.]ии|/ai)(?:\s|$)"))
-async def private_daruv_ai(message: Message, bot: Bot) -> None:
-    """Only explicit questions in the bot chat. No reply, history or peer metadata."""
-    uid = message.from_user.id
-    if is_maintenance_blocked(uid):
-        return
-    sub_ok, missing = await check_user_subscriptions(bot, uid)
-    if not sub_ok:
-        text, keyboard, photo = build_sub_gate_screen(missing)
-        await render_screen(bot, uid, text, keyboard, photo_id=photo)
-        return
-    if not db.has_plus(uid):
-        await message.answer("Daruv AI доступен с Daruv Plus.", reply_markup=_buy_keyboard())
-        return
-    parts = normalize_dot_command(message.text.strip()).split(maxsplit=1)
-    if len(parts) < 2 or parts[1].strip().lower() in ("on","off","status"):
-        await message.answer(
-            "✦ <b>Daruv AI</b> · GLM-4.7-Flash\n"
-            "Напиши <code>.ai Как вежливо перенести встречу?</code>\n"
-            "Текст после команды передаётся Z.ai. Не отправляй личные данные.\n\n"
-            "В подключённом чате ответь на реплику командой <code>.ai</code>, и я пришлю сюда спокойный черновик. "
-            "<code>.ai on</code> сразу включает автоответы в этом чате. "
-            "В новых чатах Z.ai создаёт варианты без доступа к переписке, Daruv подбирает ответ локально. Остановка — <code>.ai off</code>."
-        )
-        return
-    question = parts[1].strip()
-    if len(question) > daruv_ai.MAX_INPUT:
-        await message.answer(f"Сократи вопрос до {daruv_ai.MAX_INPUT} символов.")
-        return
-    try:
-        daruv_ai.reserve(db.conn, uid)
-        answer = await asyncio.to_thread(daruv_ai.complete, question)
-    except daruv_ai.AIError as exc:
-        await message.answer(str(exc), parse_mode=None)
-        return
-    await message.answer(answer, parse_mode=None, disable_web_page_preview=True)
-
-
-@router.message(StateFilter(None), F.chat.type == "private",
                 F.text.regexp(r"(?i)^\.(tts|голос|stt|расшифровка|tr|перевод|photo|фото|geo|гео)(\s|$)"))
 async def private_plus_command(message: Message, bot: Bot) -> None:
     uid = message.from_user.id
@@ -6608,7 +6601,6 @@ def is_plus_command(cmd: str) -> bool:
 
 
 _CORE_PLUS_CMDS = frozenset((
-    ".ai",
 
     ".react", ".реакция", ".save", ".сейв", ".antimute", ".антимут", ".clear", ".очистить",
 ))
@@ -7394,242 +7386,6 @@ async def auto_save_replied_media(
 
 
 
-# Daruv AI. Session state survives restarts. Draft text lives only in memory.
-_AI_DRAFTS = {}
-_AI_TASKS = {}
-_AI_WARNING = {}
-
-
-def _ai_drop(uid, cid):
-    old = _AI_TASKS.pop((uid,cid),None)
-    if old and not old.done() and old is not asyncio.current_task():
-        old.cancel()
-    for k,item in list(_AI_DRAFTS.items()):
-        if item[:2]==(uid,cid) or item[-1]<time.monotonic():
-            _AI_DRAFTS.pop(k,None)
-
-
-def _ai_allowed(uid, cid, bc):
-    user = db.get_user_by_connection(bc)
-    return bool(user and user["user_id"]==uid and db.has_plus(uid)
-                and has_onboarding_access(uid) and not is_maintenance_blocked(uid)
-                and not db.get_mute(uid,cid) and daruv_ai.configured())
-
-
-def _ai_current(uid, cid, bc, session, target, previous, auto):
-    r=daruv_ai.room(db.conn,uid,cid,bc)
-    if not (r and r["session"]==session and _ai_allowed(uid,cid,bc)):
-        return False
-    if auto and (r["mode"]!="auto" or r["last"]!=target):
-        return False
-    return daruv_ai.context(db.conn,uid,cid,bc,target)==previous
-
-
-async def _ai_notice(bot, uid, text):
-    try:
-        await bot.send_message(uid,text,parse_mode=None,disable_web_page_preview=True)
-    except Exception as exc:
-        logger.info("Daruv AI notice: %s",type(exc).__name__)
-
-
-async def _ai_chat(bot, bc, cid, text, target=None):
-    kw={} if target is None else {"reply_to_message_id":target,"allow_sending_without_reply":False}
-    return await bot.send_message(chat_id=cid,business_connection_id=bc,text=text,
-        parse_mode=None,disable_web_page_preview=True,**kw)
-
-
-def _ai_queue(bot, uid, cid, bc, session, target, auto):
-    key=(uid,cid)
-    _ai_drop(uid,cid)
-    task=asyncio.create_task(_ai_generate(bot,uid,cid,bc,session,target,auto))
-    _AI_TASKS[key]=task
-    def done(f):
-        if _AI_TASKS.get(key) is f:
-            _AI_TASKS.pop(key,None)
-    task.add_done_callback(done)
-
-
-async def _ai_generate(bot,uid,cid,bc,session,target,auto):
-    try:
-        if auto:
-            await asyncio.sleep(1.6)  # Collapse bursts. Human replies cancel the pending send.
-        previous=daruv_ai.context(db.conn,uid,cid,bc,target)
-        if not previous:
-            if not auto:
-                await _ai_notice(bot,uid,"Ответь командой .ai на обычное входящее текстовое сообщение за последние сутки.")
-            return
-        def current():
-            return _ai_current(uid,cid,bc,session,target,previous,auto)
-        if not current():
-            return
-        for attempt in range(3):
-            try:
-                daruv_ai.reserve(db.conn,uid)
-                break
-            except daruv_ai.AIWait:
-                if attempt==2:
-                    raise
-                await asyncio.sleep(5)
-                if not current():
-                    return
-        active=daruv_ai.room(db.conn,uid,cid,bc)
-        if not active or active["session"]!=session:
-            return
-        if active["local_only"]:
-            replies=await asyncio.to_thread(daruv_ai.fresh_replies,auto)
-            result=daruv_ai.choose_reply(previous[1],replies)
-        elif active["accepted"]==1:
-            # Previously opted-in sessions keep only their existing scope until .ai off.
-            result=await asyncio.to_thread(daruv_ai.complete,previous[1],"auto" if auto else "draft")
-        else:
-            return
-        if not current():
-            return
-        if auto:
-            await _ai_chat(bot,bc,cid,"✦ Daruv AI\n"+result,target)
-            return
-        token=secrets.token_urlsafe(12)
-        _AI_DRAFTS[token]=(uid,cid,bc,session,target,previous,result,time.monotonic()+300)
-        asyncio.get_running_loop().call_later(301,_AI_DRAFTS.pop,token,None)
-        peer=db.conn.execute("SELECT name,username FROM chat_peers WHERE owner_id=? AND chat_id=?",(uid,cid)).fetchone()
-        label=(peer[0] or peer[1]) if peer else None
-        kb=InlineKeyboardMarkup(inline_keyboard=[[styled_btn("Отправить в чат",callback_data="aidraft:"+token)]])
-        await bot.send_message(uid,"✦ Черновик для "+(label or str(cid))+"\n\n"+result+
-            "\n\nКнопка доступна 5 минут.",parse_mode=None,reply_markup=kb,disable_web_page_preview=True)
-    except Exception as exc:
-        logger.info("Daruv AI: %s",type(exc).__name__)
-        if not auto or time.monotonic()>=_AI_WARNING.get(uid,0):
-            if auto:
-                _AI_WARNING[uid]=time.monotonic()+300
-            await _ai_notice(bot,uid,str(exc) if isinstance(exc,daruv_ai.AIError)
-                else "Не удалось ответить. Проверь подключение Daruv и права на отправку в чат.")
-
-
-@router.callback_query(F.data.startswith("aidraft:"))
-async def send_ai_draft(callback: CallbackQuery, bot: Bot) -> None:
-    token=callback.data.partition(":")[2]
-    item=_AI_DRAFTS.get(token)
-    if not item or item[0]!=callback.from_user.id:
-        await callback.answer("Черновик уже недоступен.",show_alert=True)
-        return
-    uid,cid,bc,session,target,previous,result,until=_AI_DRAFTS.pop(token)
-    if until<time.monotonic() or not _ai_current(uid,cid,bc,session,target,previous,False):
-        await callback.answer("Чат изменился. Создай новый черновик.",show_alert=True)
-        return
-    try:
-        await _ai_chat(bot,bc,cid,result,target)
-    except Exception:
-        await callback.answer("Отправку не удалось подтвердить. Проверь чат.",show_alert=True)
-        return
-    await callback.answer("Отправлено")
-    with suppress(Exception):
-        await callback.message.edit_reply_markup(reply_markup=None)
-
-
-def _ai_control(message):
-    return re.fullmatch(r"[.]\s*ai(?:\s+([\s\S]+))?",(message.text or "").strip(),re.I)
-
-
-def _ai_plain(message):
-    text=(message.text or "").strip()
-    return bool(text and not text.startswith((".","/","✦ Daruv AI")) and
-        not any(getattr(message,k,None) for k in ("has_protected_content","forward_origin","via_bot","sender_business_bot"))
-        and not getattr(message.from_user,"is_bot",False))
-
-
-async def _ai_business(bot,message,uid,cid,bc,out):
-    """Handle a control word or a direct human text. True suppresses other autoresponders."""
-    sender=message.from_user
-    if cid<=0 or cid==uid or sender.id!=(uid if out else cid) or getattr(sender,"is_bot",False) or getattr(message,"sender_business_bot",None):
-        return False
-    mid=message.message_id
-    ctl=_ai_control(message)
-    r=daruv_ai.room(db.conn,uid,cid,bc)
-    if ctl:
-        if getattr(message,"forward_origin",None) or getattr(message,"via_bot",None):
-            return True
-        arg=(ctl.group(1) or "").strip()
-        option=arg.casefold()
-        if out:
-            _ai_drop(uid,cid)
-            mark_self_deleted(bc,mid)
-            with suppress(Exception):
-                await bot.delete_business_messages(business_connection_id=bc,message_ids=[mid])
-            r=daruv_ai.room(db.conn,uid,cid,bc)
-        if option in ("off","выкл","нет","no","стоп"):
-            _ai_drop(uid,cid)
-            stopped=daruv_ai.stop_room(db.conn,uid,cid)
-            if out or stopped:
-                await _ai_notice(bot,uid,"Daruv AI в этом чате выключен." if stopped else "В этом чате Daruv AI уже выключен.")
-            return True
-        if not out:
-            return True
-        if not db.has_plus(uid):
-            await bot.send_message(uid,"Daruv AI доступен с Plus.",reply_markup=_buy_keyboard())
-            return True
-        if not _ai_allowed(uid,cid,bc):
-            await _ai_notice(bot,uid,"AI недоступен. Проверь настройки Z.ai, подключение и мут.")
-            return True
-        if option in ("status","статус"):
-            state=("автоответы" if r["mode"]=="auto" else "черновики") if r else "выключен"
-            if r:
-                state+=" · "+("локальный подбор" if r["local_only"] else "с контекстом Z.ai")
-            await _ai_notice(bot,uid,"Daruv AI в этом чате — "+state+".")
-            return True
-        auto=option in ("on","вкл")
-        rep=message.reply_to_message
-        if arg and not auto and not rep:
-            if len(arg)>daruv_ai.MAX_INPUT:
-                await _ai_notice(bot,uid,"Сократи вопрос до 2000 символов.")
-                return True
-            try:
-                daruv_ai.reserve(db.conn,uid)
-                await _ai_notice(bot,uid,await asyncio.to_thread(daruv_ai.complete,arg))
-            except daruv_ai.AIError as exc:
-                await _ai_notice(bot,uid,str(exc))
-            return True
-        target=0
-        if not auto:
-            if rep and (rep.chat.id!=cid or not rep.from_user or rep.from_user.id!=cid or not _ai_plain(rep)):
-                await _ai_notice(bot,uid,"Выбери обычное входящее текстовое сообщение в этом чате.")
-                return True
-            if rep and rep.text and getattr(rep,"date",None) and rep.date.timestamp()>=time.time()-86400:
-                db.log_chat_message(uid,cid,rep.message_id,0,"text",rep.text,None)
-                daruv_ai.remember_text(db.conn,uid,cid,bc,rep.message_id)
-            ctx=daruv_ai.context(db.conn,uid,cid,bc,rep.message_id if rep else 0)
-            if not ctx:
-                await _ai_notice(bot,uid,"Отправь .ai ответом на новое входящее сообщение или напиши .ai и свой вопрос.")
-                return True
-            target=ctx[0]
-        if r and (not auto or r["mode"]=="auto"):
-            session=r["session"]
-        else:
-            session=daruv_ai.request_room(db.conn,uid,cid,bc,"auto" if auto else "draft",target,mid=mid)
-        if auto:
-            await _ai_notice(bot,uid,"Автоответы включены в этом чате. Остановить — .ai off")
-        else:
-            _ai_queue(bot,uid,cid,bc,session,target,False)
-        return True
-    if not db.has_plus(uid):
-        if r:
-            daruv_ai.stop_room(db.conn,uid,cid)
-        return False
-    if out:
-        _ai_drop(uid,cid)
-    eligible=_ai_plain(message)
-    fresh=eligible and daruv_ai.remember_text(db.conn,uid,cid,bc,mid)
-    if out or not r or r["mode"]!="auto":
-        return False
-    if not fresh or mid<=r["last"] or not _ai_allowed(uid,cid,bc):
-        return True
-    with db.conn:
-        claimed=db.conn.execute("""UPDATE daruv_dialog SET last_handled=? WHERE owner_id=? AND chat_id=?
-            AND session=? AND (local_only=1 OR accepted=1) AND last_handled<?""",(mid,uid,cid,r["session"],mid)).rowcount
-    if claimed:
-        _ai_queue(bot,uid,cid,bc,r["session"],mid,True)
-    return True
-
-
 @router.business_message()
 async def on_business_message(message: Message, bot: Bot) -> None:
     bc_id = message.business_connection_id
@@ -7639,19 +7395,12 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     owner = db.get_user_by_connection(bc_id)
     if not owner:
         return
+    if not await ensure_business_access(bot, owner["user_id"]):
+        return
+
     owner_id = owner["user_id"]
     chat_id = message.chat.id
     sender = message.from_user
-    ctl = _ai_control(message)
-    if ctl and (ctl.group(1) or "").strip().lower() in ("off","выкл","нет","no","стоп"):
-        if await _ai_business(bot,message,owner_id,chat_id,bc_id,sender.id==owner_id):
-            return
-    if not await ensure_business_access(bot, owner_id):
-        return
-    if ctl and sender.id==owner_id:
-        daruv_ai.auto_owner_activity(db.conn,owner_id,chat_id)
-        await _ai_business(bot,message,owner_id,chat_id,bc_id,True)
-        return
 
     # ------------------------------------------------------------------
     # А) СООБЩЕНИЕ ОТ СОБЕСЕДНИКА (НЕ ВЛАДЕЛЬЦА)
@@ -7709,8 +7458,6 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                 )
             )
 
-        if await _ai_business(bot,message,owner_id,chat_id,bc_id,False):
-            return
         with suppress(Exception):
             await pack_on_peer_message(bot, message, owner_id, bc_id, chat_id, ctype, content)
 
@@ -7732,7 +7479,7 @@ async def on_business_message(message: Message, bot: Bot) -> None:
     # ------------------------------------------------------------------
     if not getattr(message, "sender_business_bot", None):
         with suppress(Exception):
-            daruv_ai.auto_owner_activity(db.conn, owner_id, chat_id)
+            daruv_auto.auto_owner_activity(db.conn, owner_id, chat_id)
     raw_text = normalize_dot_command((message.text or "").strip())
 
     # Резервный захват медиа из ответа владельца. Если ранний захват уже
@@ -7751,8 +7498,6 @@ async def on_business_message(message: Message, bot: Bot) -> None:
         )
 
     if not raw_text.startswith("."):
-        if not getattr(message,"sender_business_bot",None):
-            _ai_drop(owner_id,chat_id)
         with suppress(Exception):
             message = await apply_outgoing_message_style(bot, message, owner_id)
         with suppress(Exception):
@@ -7763,7 +7508,6 @@ async def on_business_message(message: Message, bot: Bot) -> None:
                 getattr(message.chat, "username", None) or "",
                     getattr(message.chat, "full_name", None) or getattr(message.chat, "first_name", None) or "",
             )
-        await _ai_business(bot,message,owner_id,chat_id,bc_id,True)
         if db.has_plus(owner_id):
             _cache_antimute_message(message, owner_id, bc_id, chat_id)
         return
