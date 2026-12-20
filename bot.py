@@ -2703,18 +2703,21 @@ async def partner_menu(message: Message):
         return await message.answer("Идут технические работы. Попробуй позже.")
     db.upsert_user(u.id,u.username,u.full_name)
     balance=partners.account(db.conn,u.id)
+    with db.conn:
+        author_url=partners.link(db.conn,u.id)
     value=balance['available']
     held=balance['held']
     rows=partner_buttons()
-    rows.append([styled_btn("Скопировать ссылку",copy_text=CopyTextButton(text="https://t.me/daruv_bot")),
+    rows.append([styled_btn("Скопировать ссылку",copy_text=CopyTextButton(text=author_url)),
                  styled_btn("Поддержка",callback_data="support:start")])
     await message.answer(
         "<b>Партнёрка Daruv</b>\n\n"
-        "Сними видео с #daruv_bot, добавь ссылку на бота в профиль. "
+        "Сними видео с #daruv_bot, добавь свою ссылку из кабинета в профиль. "
         "В середине каждой минуты вставь баннер на 6 секунд с озвучкой без зелёного фона.\n\n"
-        "<b>10 ₽ за 1 000 просмотров</b> после проверки. Вывод от 8 000 просмотров (80 ₽).\n"
+        "<b>5 ₽ за 1 000 просмотров</b> после проверки · вывод от 50 ₽.\n"
+        f"Бюджет всех авторов — 200 ₽ в неделю. Осталось {balance['remaining']:,} просмотров. Сброс в пн 00:00 МСК. Сверх остатка оплата не начисляется.\n"
         f"Доступно {value//100},{value%100:02d} ₽ · в заявке {held//100},{held%100:02d} ₽\n\n"
-        + ("Проверка роликов и выплат во вкладке «Проверка»." if u.id==ADMIN_ID else
+        + ("Статистика авторов, ролики и выплаты во вкладке «Проверка»." if u.id==ADMIN_ID else
            "Открой кабинет, чтобы добавить видео и отслеживать заявки."),
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
@@ -2740,6 +2743,7 @@ async def cmd_start(
     prefs.record(db.conn,u.id,"start")
     # Обработка реферального параметра (/start ref_123456)
     arg = (command.args or "").strip()
+    partners.track(db.conn,u.id,arg,first_visit)
     if arg == "partner":
         return await partner_menu(message)
     if arg == "group_newcomer":
