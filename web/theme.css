@@ -1,4 +1,5 @@
 /* Manual choice also works in a regular web browser. */
+.build-number{margin:18px 0 0;text-align:center;font-size:13px;font-weight:650;color:var(--t2)}
 .appearance{margin-top:20px}
 .appearance h3{margin:0 0 10px 4px}
 #appearance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));position:relative;border-radius:28px;padding:4px;background:var(--ice);box-shadow:var(--frost);isolation:isolate}

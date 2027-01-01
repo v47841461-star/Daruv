@@ -5,6 +5,7 @@ import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from aiogram.types import Update
 
@@ -121,6 +122,66 @@ class WelcomeRoutes(unittest.IsolatedAsyncioTestCase):
 
     def require_channel(self):
         self.db.set_setting("sub_channel_id", CHANNEL)
+
+    async def test_version_before_access_shows_public_build_and_versioned_profile_only(self):
+        self.require_channel()
+        version = self.app.miniappdaruv.VERSION
+        self.assertEqual(version, "2027.1.2")
+        with (
+            patch.object(self.app, "MINIAPP_URL", "https://app.example.org/"),
+            patch.object(self.app, "BOT_TOKEN", "12345:OFFLINE-SECRET"),
+        ):
+            text = await self.say("/version")
+        self.private_only()
+        self.assertEqual(self.methods(), ["sendMessage"])
+        self.assertIn(f"Daruv v{version}", text)
+        buttons = self.buttons()
+        public = text + "".join(b.model_dump_json() for b in buttons)
+        for value in (self.user(NEW)["first_name"], "OFFLINE-SECRET", CHANNEL,
+                      str(self.app.STORAGE.db_path), str(NEW), str(ADMIN)):
+            self.assertNotIn(value, public)
+        links = [urlsplit(b.web_app.url) for b in buttons if b.web_app]
+        self.assertEqual(len(links), 1)
+        link = links[0]
+        self.assertEqual((link.scheme, link.netloc), ("https", "app.example.org"))
+        self.assertIn(link.path, ("", "/"))
+        self.assertFalse(link.fragment)
+        self.assertEqual(parse_qs(link.query, keep_blank_values=True), {"tab": ["me"], "v": [version]})
+        self.assertIsNone(self.db.get_user(NEW))
+        self.assertFalse(self.app.has_onboarding_access(NEW))
+        self.assertIsNone(self.acquisition())
+        self.assertIsNone(self.conn.execute(
+            "SELECT 1 FROM daruv_return_offer WHERE user_id=?", (NEW,)
+        ).fetchone())
+        self.assertIn(welcome.INCOMING, await self.say("/start chat"))
+        self.assertEqual(self.acquisition()["source"], "chat")
+        self.assertFalse(self.db.get_user(NEW)["trial_used"])
+        self.assertFalse(retention.subscribed(self.conn, NEW))
+
+    async def test_version_is_private_and_works_without_a_miniapp(self):
+        self.require_channel()
+        await self.feed(message={**self.event(NEW, -500), "text": "/version"})
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.db.get_user(NEW))
+        with patch.object(self.app, "MINIAPP_URL", ""):
+            text = await self.say("/version")
+        self.private_only()
+        self.assertIn(f"Daruv v{self.app.miniappdaruv.VERSION}", text)
+        self.assertFalse(any(b.web_app for b in self.buttons()))
+        self.assertIsNone(self.db.get_user(NEW))
+
+    async def test_start_chat_shows_the_ad_to_the_connected_owner(self):
+        self.require_channel()
+        self.db.upsert_user(ADMIN, "test_owner", "Владелец")
+        self.db.set_connection(ADMIN, "owner-test-connection", True)
+        text = await self.say("/start chat", ADMIN)
+        self.private_only(ADMIN)
+        self.assertIn(welcome.INCOMING, text)
+        self.assertIn(welcome.DRAFT, text)
+        self.assertTrue({"hello:pick:cute", "hello:pick:funny", "hello:write"} <= set(self.actions()))
+        self.assertIsNone(self.acquisition(ADMIN))
+        self.assertFalse(retention.subscribed(self.conn, ADMIN))
+        self.assertFalse(self.db.get_user(ADMIN)["trial_used"])
 
     async def test_ad_then_two_previews_leave_live_chats_and_permissions_untouched(self):
         self.require_channel()

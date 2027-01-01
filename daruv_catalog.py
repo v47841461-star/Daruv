@@ -23,6 +23,7 @@ PRIVATE_COMMANDS = {
     "paysupport": "История оплат и помощь",
     "privacy": "Данные и доступ",
     "help": "Как пользоваться и поддержка",
+    "version": "Проверить версию Daruv",
 }
 
 _CHAT = [

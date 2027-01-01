@@ -60,6 +60,12 @@ if __import__('importlib.util').util.find_spec('PIL'):
 assert '.hug' in web.MINI_APP_HTML and '__ART_' not in web.MINI_APP_HTML
 assert '.split' in web.SPLIT_WIDGET_HTML
 assert 'sampleAccount' not in web.MINI_APP_HTML
+assert web.VERSION == server.VERSION
+assert f"Daruv v{web.VERSION}" in web.MINI_APP_HTML
+assert "__DARUV_VERSION__" not in web.MINI_APP_HTML
+bot.MINIAPP_URL = "https://app.example.org/"
+assert bot.miniapp_launch_url() == f"https://app.example.org?v={web.VERSION}"
+assert bot.miniapp_launch_url("commands") == f"https://app.example.org?tab=commands&v={web.VERSION}"
 bot.db.upsert_user(1001)
 bot.db.set_connection(1001,'local',True)
 assert bot.db.try_use_trial(1001)
@@ -86,6 +92,9 @@ try:
         client.close()
         assert resp.status==200 and data, path
         if path == '/': assert data==server.HTML_BYTES
+        if path == '/healthz':
+            import json
+            assert json.loads(data)['version'] == web.VERSION
         if path.endswith('.mp4'): assert data[4:8]==b'ftyp'
 finally:
     httpd.shutdown()
@@ -124,6 +133,20 @@ assert storage.create_backup(bot.STORAGE,force=True).is_file()
             self.assertEqual(
                 result.returncode, 0, (result.stderr + result.stdout)[-1400:]
             )
+
+    def test_outdated_companion_is_detected_before_opening_storage(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            shutil.copyfile(build.ROOT / "bot.py", directory / "bot.py")
+            (directory / "miniappdaruv.py").write_text("# previous edition", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, "-B", "bot.py", "--check"], cwd=directory,
+                env={"PATH": os.environ.get("PATH", ""), "DARUV_AUTO_INSTALL": "0"},
+                capture_output=True, timeout=15, text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Обнови bot.py и miniappdaruv.py вместе", result.stderr)
+            self.assertFalse((directory / "data").exists())
 
     @unittest.skipUnless(
         sync_playwright and shutil.which("chromium"), "Chromium and Playwright required"

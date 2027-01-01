@@ -69,6 +69,7 @@ from miniappdaruv import (
     MINI_APP_HTML,
     PARTNERS_HTML,
     PROPS_WEBP,
+    VERSION,
 )
 
 HOST: str = os.getenv("HOST", "0.0.0.0")
@@ -1720,7 +1721,7 @@ class DaruvMiniAppHandler(BaseHTTPRequestHandler):
         if path == "/backup-file":
             return self._json({"error": "not_found"}, 404)
         if path in ("/health", "/healthz", "/ping"):
-            return self._json({"status": "ok", "app": "daruv"})
+            return self._json({"status": "ok", "app": "daruv", "version": VERSION})
         dl_match = re.fullmatch(r"/dl-file/([A-Za-z0-9_-]{43})", path)
         if dl_match:
             return daruv_downloads.serve(self, dl_match.group(1))

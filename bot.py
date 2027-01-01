@@ -42,8 +42,19 @@ from typing import Any
 from urllib.parse import urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+if __name__ == "__main__" and sys.version_info < (3, 11):
+    raise SystemExit("Для новой версии Daruv нужен Python 3.11 или новее. На хостинге выбери Python 3.12.")
+
 # isort: split
 import miniappdaruv  # Also installs the module loader in the portable edition.
+
+if not getattr(miniappdaruv, "VERSION", None):
+    raise SystemExit(
+        "Файлы Daruv из разных версий. Обнови bot.py и miniappdaruv.py вместе из одной сборки."
+    )
+
+if __name__ == "__main__":
+    print(f"[Daruv v{miniappdaruv.VERSION}] Загружены bot.py и miniappdaruv.py", flush=True)
 
 # isort: split
 import daruv_acquisition as acquisition
@@ -1356,10 +1367,20 @@ def trial_card(user_id: int) -> str:
     return f"\n\n<blockquote>✦ <b>Пробный Plus до {end} МСК</b>\nСписаний не будет. Базовые команды останутся.</blockquote>"
 
 
+def miniapp_launch_url(tab: str = "") -> str:
+    """Refresh Telegram's launch URL after upgrades, preserving the requested tab."""
+    base = daruv_config.https_base(MINIAPP_URL)
+    if not base:
+        return ""
+    query = {"tab": tab} if tab else {}
+    query["v"] = miniappdaruv.VERSION
+    return base + "?" + urlencode(query)
+
+
 def miniapp_row(label: str = "Открыть Daruv", tab: str = "") -> list[list[InlineKeyboardButton]]:
-    if not MINIAPP_URL.startswith("https://"):
+    url = miniapp_launch_url(tab)
+    if not url:
         return []
-    url = MINIAPP_URL.rstrip("/") + ("?tab=" + tab if tab else "")
     return [[styled_btn(label, style="primary", web_app=WebAppInfo(url=url))]]
 
 
@@ -2114,7 +2135,7 @@ def build_main_menu(user_id: int) -> tuple[str, InlineKeyboardMarkup, str | None
     balance = preset["balance"] if demo else (user["balance"] if user else 0)
 
     text = (
-        f"<b>Daruv</b>  ·  {conn_str}{'  ·  Демо' if demo else ''}\n"
+        f"<b>Daruv</b>{' v' + miniappdaruv.VERSION if user_id == ADMIN_ID else ''}  ·  {conn_str}{'  ·  Демо' if demo else ''}\n"
         f"{plus_str if demo or db.has_plus(user_id) else 'Базовый доступ'}   ·   {balance} ★\n\n"
         "Напиши <code>.layout Ghbdtn!</code> в подключённом чате. "
         "Собеседник увидит «Привет!». Можно потренироваться здесь."
@@ -2485,7 +2506,7 @@ async def require_onboarding(handler, event, data):
             return await handler(event, data)
         if data.get("raw_state") == DraftStates.text.state:
             return await handler(event, data)
-        if command in ("/demo", "/privacy", "/start", "/help", "/commands", "/connect", "/partner", "/partners", "/reminders", ".reminders", ".напоминания"):
+        if command in ("/version", "/demo", "/privacy", "/start", "/help", "/commands", "/connect", "/partner", "/partners", "/reminders", ".reminders", ".напоминания"):
             return await handler(event, data)
     elif event.data in ("widget:split", "guide:connect", "cmds", "payment:history", "payment:contact", "support:start", "guide:privacy", "guide:help") or (event.data or "").startswith(("hello:", "demo:", "tools:", "cmds:", "rules:", "feedback:", "sub:check:", "awards:", "newcomers:vote", "data:", "reminders:")) or event.data == "sub:check":
         return await handler(event, data)
@@ -2529,6 +2550,16 @@ router.message.outer_middleware(note_private_action)
 router.callback_query.outer_middleware(note_private_action)
 router.callback_query.middleware(require_onboarding)
 router.message.middleware(require_onboarding)
+
+
+@router.message(Command("version"), F.chat.type == "private")
+async def cmd_version(message: Message) -> None:
+    """Identify the running bot without requesting access or enrolling the caller."""
+    rows = miniapp_row("Сверить версию Mini App", "me")
+    text = f"<b>Daruv v{miniappdaruv.VERSION}</b>\n\nНовый диалог можно открыть через /demo."
+    if rows:
+        text += "\nВнизу профиля Mini App должен стоять тот же номер."
+    await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
 
 
 
@@ -8839,7 +8870,7 @@ async def main() -> None:
     except BaseException:
         await bot.session.close()
         raise
-    logger.info("Запущен бот @%s", BOT_USERNAME)
+    logger.info("Запущен бот @%s · Daruv v%s", BOT_USERNAME, miniappdaruv.VERSION)
 
     # Запускаем отдельный Mini App сервер (порт 3000) в фоновом потоке, если файл лежит рядом
     miniapp_server = None
@@ -8863,11 +8894,11 @@ async def main() -> None:
     except Exception as exc:
         logger.warning("Не удалось обновить список команд: %s", type(exc).__name__)
 
-    if MINIAPP_URL.startswith("https://"):
+    if launch_url := miniapp_launch_url():
         try:
             from aiogram.types import MenuButtonWebApp
             await bot.set_chat_menu_button(
-                menu_button=MenuButtonWebApp(text="Daruv App", web_app=WebAppInfo(url=MINIAPP_URL))
+                menu_button=MenuButtonWebApp(text="Daruv App", web_app=WebAppInfo(url=launch_url))
             )
         except Exception as exc:
             logger.warning("Не удалось установить кнопку приложения: %s", type(exc).__name__)

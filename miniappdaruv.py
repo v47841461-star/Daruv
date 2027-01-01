@@ -9,6 +9,8 @@ import daruv_catalog
 import daruv_commands
 import daruv_welcome
 
+VERSION = "2027.1.2"
+
 
 def _resource(name: str) -> bytes:
     return (Path(__file__).resolve().parent / "web" / name).read_bytes()
@@ -35,6 +37,7 @@ _hints = json.dumps({"terms": daruv_catalog.SEARCH_HINTS, "skip": daruv_catalog.
 _practice = json.dumps(daruv_welcome.chat_examples(), ensure_ascii=False).replace("<", r"\u003c")
 _catalog = json.dumps(daruv_catalog.CATALOG, ensure_ascii=False).replace("<", r"\u003c")
 MINI_APP_HTML = (_web("index.html")
+                 .replace("__DARUV_VERSION__", VERSION)
                  .replace("/*__THEME_JS__*/", _web("theme.js"))
                  .replace("/*__APP_CSS__*/", FONT_CSS + _web("app.css") + _web("theme.css"))
                  .replace("/*__APP_JS__*/", _web("app.js"))
