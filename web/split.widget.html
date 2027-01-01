@@ -1,0 +1,67 @@
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:12px;background:linear-gradient(145deg,#fff1f6,#f9f2ff);color:#311a30;font:15px system-ui}
+.row{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:9px}
+h3{margin:0;font-size:17px;letter-spacing:-.5px}
+small{color:#894062;font-size:12px;font-weight:600}
+button{border:1px solid #fff9;border-radius:13px;background:#ffffffad;color:inherit;font:700 17px system-ui;min-height:37px;padding:1px 7px;box-shadow:0 2px 6px #7210410d}
+button:active{transform:scale(.94)}
+#amount{background:#ffffffad;padding:9px 12px;border-radius:16px}
+#amount b{font-size:25px;letter-spacing:-.7px}
+#pad{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-bottom:10px}
+#pad button:last-child,.step button{color:#c51763}
+.step button{width:38px}
+.step b{width:46px;text-align:center;font-size:16px}
+.step>span{flex:1;font-size:14px;font-weight:600}
+section{margin-top:10px;text-align:center}
+#share{font-weight:800;font-size:18px;line-height:1.22}
+#total{margin:4px auto 10px;font-size:13px}
+#copy{width:100%;border:none;background:linear-gradient(115deg,#eb2778,#c90c64);color:white;font-size:15px;min-height:42px;border-radius:28px}
+#copy[disabled]{opacity:.45}
+@media(max-width:260px){body{padding:8px}.step>span{font-size:12px}.row{gap:3px}.step b{width:35px}.step button{width:31px}#amount b{font-size:19px}#share{font-size:15px}#amount{padding:8px}#brand{display:none}}
+@media(prefers-color-scheme:dark){body{background:linear-gradient(140deg,#34152a,#211629);color:#fff5fb}button,#amount{background:#ffffff16;border-color:#ffffff20}small,#pad button:last-child,.step button{color:#ff9bc9}}
+</style>
+<div class="row"><h3>Делим счёт</h3><small id="brand">Daruv</small></div>
+<div class="row" id="amount"><small>Сумма</small><b id="value">1500</b></div>
+<div id="pad"></div>
+<div class="row step"><span>Людей</span><button id="fewer">−</button><b id="people">4</b><button id="more">+</button></div>
+<div class="row step"><span>Чаевые</span><button id="less">−</button><b id="tip">10%</b><button id="extra">+</button></div>
+<section><div id="share"></div><div id="total"></div><button id="copy">Скопировать итог</button></section>
+<script>
+const el=id=>document.getElementById(id);
+let amount='1500',people=4,tip=10,first=true,line='';
+const money=n=>Math.floor(n/100)+','+String(n%100).padStart(2,'0');
+function draw(){
+ const a=amount.split(','),cents=Number(a[0])*100+Number(((a[1]||'')+'00').slice(0,2));
+ const sum=Math.floor((cents*(100+tip)+50)/100),base=Math.floor(sum/people),rest=sum%people;
+ el('value').textContent=amount;
+ el('tip').textContent=tip+'%';
+ el('people').textContent=people;
+ const share=rest?rest+' чел. × '+money(base+1)+' и '+(people-rest)+' чел. × '+money(base):'По '+money(base)+' с человека';
+ const total='Всего '+money(sum);
+ el('share').textContent=cents?share:'Введи сумму';
+ el('total').textContent=total;
+ el('copy').textContent='Скопировать итог';
+ el('copy').disabled=!cents;
+ line='Счёт '+amount+' на '+people+' чел., чаевые '+tip+'%\n'+share+'\n'+total;
+}
+for(const key of '123456789,0⌫'){
+ const b=document.createElement('button');b.textContent=key;
+ b.onclick=()=>{
+  if(key==='⌫')amount=amount.slice(0,-1)||'0';
+  else{
+   if(first)amount='0';
+   let next=amount==='0'&&key!==','?key:amount+key;
+   if(/^\d{1,7}(,\d{0,2})?$/.test(next))amount=next;
+  }
+  first=false;draw()
+ };
+ el('pad').appendChild(b)
+}
+el('more').onclick=()=>{people=Math.min(100,people+1);draw()};
+el('fewer').onclick=()=>{people=Math.max(1,people-1);draw()};
+el('extra').onclick=()=>{tip=Math.min(100,tip+5);draw()};
+el('less').onclick=()=>{tip=Math.max(0,tip-5);draw()};
+el('copy').onclick=()=>{if(typeof TelegramWidget!=='undefined'){TelegramWidget.copyText(line);el('copy').textContent='Скопировано'}};
+draw()
+</script>

@@ -1,0 +1,1427 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fff4fa">
+<meta name="referrer" content="no-referrer">
+<title>Daruv · Партнёрка</title>
+<script>
+/* Paint the profile preference before the first frame. The Telegram script
+   may finish later. A public web visit should follow the device in Auto. */
+(() => {
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const preference = 'daruv:theme';
+  function sync() {
+    let mode = 'auto';
+    try { mode = localStorage.getItem(preference); } catch {}
+    const app = window.Telegram?.WebApp;
+    const automatic = app?.initData && ['light','dark'].includes(app.colorScheme)
+      ? app.colorScheme : system.matches ? 'dark' : 'light';
+    const scheme = mode === 'light' || mode === 'dark' ? mode : automatic;
+    root.dataset.theme = scheme;
+    meta.content = scheme === 'dark' ? '#09090c' : '#fff4fa';
+    if (document.readyState === 'loading') return;
+    for (const fn of ['setHeaderColor','setBackgroundColor','setBottomBarColor']) {
+      try { app?.[fn]?.(meta.content); } catch {}
+    }
+  }
+  sync();
+  document.addEventListener('DOMContentLoaded', () => {
+    sync();
+    try { window.Telegram?.WebApp?.onEvent?.('themeChanged',sync); } catch {}
+  },{once:true});
+  if (system.addEventListener) system.addEventListener('change',sync);
+  else system.addListener?.(sync);
+  window.addEventListener('pageshow',sync);
+  window.addEventListener('storage',event => {
+    if (!event.key || event.key === preference) sync();
+  });
+})();
+</script>
+<script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+/*__FONT__*/
+:root {
+  color-scheme:light;
+  --bg:#fff4fa; --ink:#241c2b; --muted:#665d71; --line:#6342641b;
+  --pink:#bd2464; --light-pink:#ffe4ef; --ok:#126c52; --risk:#a12d46;
+  --ice:linear-gradient(135deg,#ffffffdc,#ffffff89 60%,#ffffffb2);
+  --glass:inset 0 1.5px 1px #fff,inset 0 0 0 1px #ffffffd1,inset 0 -1.5px 2px #ba91ae16,0 6px 20px #773b6310,0 2px 5px #93557e09;
+  --pad:clamp(16px,5.1vw,24px);
+  --st:max(env(safe-area-inset-top,0px),calc(var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)));
+  --sb:max(env(safe-area-inset-bottom,0px),calc(var(--tg-safe-area-inset-bottom,0px) + var(--tg-content-safe-area-inset-bottom,0px)));
+  --sl:max(env(safe-area-inset-left,0px),var(--tg-safe-area-inset-left,0px),var(--tg-content-safe-area-inset-left,0px));
+  --sr:max(env(safe-area-inset-right,0px),var(--tg-safe-area-inset-right,0px),var(--tg-content-safe-area-inset-right,0px));
+}
+* {box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html {
+  background:var(--bg);color:var(--ink);scroll-padding-block:calc(var(--st) + 12px) calc(106px + var(--sb));
+  font:560 16px/1.4 Manrope,-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;
+}
+body {isolation:isolate;margin:0;min-height:100vh;min-height:100dvh;overscroll-behavior-x:none;overflow-wrap:anywhere}
+body:before {
+  content:"";position:fixed;z-index:-1;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse 76% 44% at 100% 18%,#ffbfdd99,transparent 92%),
+   radial-gradient(ellipse 84% 55% at 0 60%,#e3e2ff9c,transparent 88%),
+   linear-gradient(161deg,#fff8fb 1%,#fff2f7 45%,#f7f7ff 76%,#ffedf5);
+}
+body:after {content:"";position:fixed;inset:auto 0 0;height:calc(116px + var(--sb));background:linear-gradient(transparent,var(--bg) 88%);pointer-events:none}
+[hidden] {display:none!important}
+button,input,select {color:inherit;font:inherit;min-width:0;margin:0}
+button,a,input,select,summary {touch-action:manipulation}
+button,a,summary {cursor:pointer;user-select:none;-webkit-user-select:none}
+button {appearance:none;-webkit-appearance:none;border:0;background:none;padding:0;color:inherit;text-align:center}
+a {color:var(--pink);text-decoration:none;font-weight:760}
+:focus-visible {outline:2.5px solid var(--pink);outline-offset:3px}
+button:disabled {opacity:.54;cursor:default}
+svg {vertical-align:middle;flex-shrink:0;pointer-events:none}
+.icon {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+h1,h2,h3,p {margin:0}
+h1,h2,h3,b,strong {font-weight:800;letter-spacing:-.035em}
+h1,h2,h3 {line-height:1.19}
+h1 {font-size:27px;letter-spacing:-.057em;flex:1;min-width:0}
+h2 {font-size:21px;margin:23px 2px 11px}
+h3 {font-size:16px;letter-spacing:-.024em}
+p,small,.muted {font-size:14px;color:var(--muted);line-height:1.48}
+p+p,.card>p,.note {margin-top:9px}
+p b,li b {color:var(--ink)}
+small {font-size:13px}
+main {max-width:550px;margin:auto;padding:calc(var(--st) + 18px) max(var(--sr),var(--pad)) calc(112px + var(--sb)) max(var(--sl),var(--pad))}
+header,.row,.between,.pair {display:flex;align-items:center;gap:10px}
+header {margin:0 0 17px}
+.between {justify-content:space-between;flex-wrap:wrap;gap:5px 10px}
+.fill {flex:1;min-width:0}
+.round,.button,.dock,.card,.stack,.state,.fund,.hero,.plan {background:var(--ice);box-shadow:var(--glass)}
+.round,.button {display:inline-flex;align-items:center;justify-content:center;border-radius:32px;font-weight:800;letter-spacing:-.02em;transition:transform .27s cubic-bezier(.2,.74,.29,1.45)}
+.round {position:relative;flex:none;width:44px;height:44px;color:var(--ink)}
+.round .icon {stroke-width:2.2}
+#team:after {content:"";position:absolute;right:1px;top:0;width:10px;height:10px;border:2px solid #fff;border-radius:50%;background:#ef3982}
+#team.empty:after {display:none}
+.button {min-height:48px;line-height:1.29;padding:11px 16px;gap:7px;text-align:center;font-size:15px;color:var(--ink)}
+.button.wide {display:flex;width:100%}
+.button.primary {
+  color:#fff;background:linear-gradient(170deg,#df246d,#c41059);
+  box-shadow:inset 0 1px 1px #fff9,inset 0 -2px 4px #9d003624,0 5px 15px #dc206433;
+}
+.button .icon {stroke-width:2.2}
+.button.inline {box-shadow:none;background:none;color:var(--pink);padding-inline:7px}
+.button.small {font-size:14px;border-radius:17px;min-height:44px;color:var(--pink);background:#ffe4efb5;box-shadow:none;padding:9px 12px}
+.pair {align-items:stretch;gap:8px}
+.pair .button {flex:1;padding-inline:8px;font-size:14px}
+.button:active:not(:disabled),.round:active:not(:disabled) {transform:scale(.956)}
+.card,.state,.fund,.stack {border-radius:24px}
+.card,.state,.fund {padding:17px}
+.card+.card,.card+.button,.hero+.button,.card+.state,.stack+.stack,.card>.button,.card>.pair,.card>form,.fund+form,.card+.stack,.stack+.button,.hero+.fund,#guestInfo,#clipAction {margin-top:12px}
+.state {font-size:14px;color:var(--muted);margin-block:12px}
+.state strong {display:block;font-size:16px;color:var(--ink);margin-bottom:4px}
+.state.error,.error {color:var(--risk)}
+.error {font-size:14px}
+.hero {
+  position:relative;overflow:hidden;isolation:isolate;border-radius:33px;padding:20px;
+  background:radial-gradient(ellipse at 78% 75%,#ffb4d5aa,transparent 60%),
+    radial-gradient(ellipse at 12% 10%,#fff7fc,transparent 58%),
+    linear-gradient(119deg,#ffecf4,#ffd5e9 68%,#fce2ff);
+  box-shadow:var(--glass),0 10px 26px #dd7aa61b;
+}
+.hero:after {
+  position:absolute;pointer-events:none;content:"";inset:0;z-index:-1;border-radius:inherit;
+  background:radial-gradient(ellipse at var(--lx,70%) var(--ly,20%),#ffffff89,transparent 43%);box-shadow:inset 0 3px 6px #ffffff88;
+}
+.hero .summary {min-height:100px;display:flex;align-items:center;position:relative}
+.hero .figure {position:absolute;right:-19px;top:50%;width:41%;max-width:149px;transform:translateY(-50%);z-index:-1}
+.hero .amount {max-width:69%}
+.hero strong {display:block;font-size:clamp(36px,11.5vw,52px);line-height:1.18;letter-spacing:-.065em;font-variant-numeric:tabular-nums;margin:3px 0;color:#29172a}
+.hero strong.long {font-size:clamp(25px,7.4vw,36px)}
+.hero p,.hero small,.hero .balance-note {font-weight:660;color:#684557;letter-spacing:-.018em}
+.hero .balance-note {font-size:13px}
+.hero small {font-size:13px}
+.hero .progress {height:8px;margin:19px auto 10px;background:#ffffffa8;border-radius:12px;box-shadow:inset 0 1px 2px #95215412;overflow:hidden}
+.progress div {width:0;height:100%;background:linear-gradient(90deg,#fa659d,#e71e70);border-radius:12px;transition:width .6s ease}
+.progress-text {display:flex;align-items:center;justify-content:space-between;gap:12px;line-height:1.35;width:100%;text-align:left;min-height:44px;margin:-8px 0 -10px;color:#67364f;font-size:13px;font-weight:710}
+.progress-text b {color:#a41351;letter-spacing:-.02em;display:inline-flex;align-items:center;white-space:nowrap}
+.progress-text svg {width:16px;height:16px}
+.hero .button {margin-top:14px}
+.hero .summary+.between {border-top:1px solid #ffffffbc;padding-top:13px;margin:12px 0 6px}
+#cashAction {margin:13px 0}
+#cashAction .state {text-align:center}
+.fund {padding:15px 17px}
+.fund b {font-weight:800;letter-spacing:-.023em}
+.fund .ring {--ratio:0%;position:relative;width:52px;height:52px;flex-shrink:0;border-radius:50%;background:conic-gradient(#e72576 var(--ratio),#e6dcea 0)}
+.ring:after {content:"";position:absolute;inset:5px;border-radius:50%;background:#fff}
+.ring b {position:absolute;inset:0;display:grid;place-items:center;z-index:1;font-size:12px;letter-spacing:-.04em}
+.fund p {font-size:13px;margin-top:6px}
+.fund small {display:block;font-size:13px;font-weight:600;margin-top:4px}
+.fund summary {min-height:50px;padding:0;font-size:16px;gap:11px}
+.fund details[open] summary {padding-bottom:12px;border-bottom:1px solid var(--line)}
+#quota {margin:11px 5px;font-size:13px;color:var(--muted)}
+#traffic summary b {padding:4px 10px;border-radius:20px;background:var(--light-pink);color:var(--pink)}
+#traffic summary span {flex:1}
+#traffic p {font-size:13px}
+#clipForm .check {margin-bottom:8px}
+#quota:empty {display:none}
+.stack {padding:0 16px}
+.item,.step {display:flex;align-items:center;min-height:65px;text-align:left;width:100%;gap:12px;padding:10px 0;color:var(--ink);font-size:15px;font-weight:760;line-height:1.3;letter-spacing:-.02em}
+.item+.item,.stack>*+*,.step+.step,.banner+.banner {border-top:1px solid var(--line)}
+.item .fill,.item b,.item small {display:block}
+.item .fill,.item small {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item b {letter-spacing:-.023em}
+.item small {margin-top:2px;font-weight:570;letter-spacing:-.013em}
+.item>span[data-icon="copy"],.banner>.icon {color:var(--pink);width:20px;height:20px}
+.stamp,.step:before {
+  display:grid;place-items:center;width:37px;height:37px;flex-shrink:0;color:var(--pink);border-radius:13px;
+  background:linear-gradient(145deg,#ffeff7,#ffdbeb);box-shadow:inset 0 -1px 2px #ad255a12,inset 0 1px 1px #fff;
+}
+.stamp.lilac {color:#7056b3;background:linear-gradient(145deg,#f4f1ff,#e4deff)}
+.stamp.blue {color:#416bac;background:linear-gradient(145deg,#f0f7ff,#d5ebff)}
+.stamp.coral {color:#b44843;background:linear-gradient(145deg,#fff1ed,#ffddce)}
+details {min-width:0}
+summary {list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px;font-weight:790;letter-spacing:-.02em;min-height:57px;line-height:1.35;padding-block:8px}
+summary::-webkit-details-marker {display:none}
+summary:after {content:"";flex:none;width:7px;height:7px;border-right:2px solid #816679;border-bottom:2px solid #816679;transform:rotate(45deg);transition:transform .18s ease;margin:0 5px 4px}
+details[open]>summary:after {transform:rotate(225deg);margin:5px 5px 0}
+.inside {padding-bottom:16px}
+.banner {display:flex;align-items:center;gap:11px;min-height:48px;font-size:14px;color:var(--ink);padding:7px 0}
+.banner small {font-size:12px;color:var(--pink);font-weight:760}
+.banner>b {font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.plan {padding:13px 14px;border-radius:18px;background:#fff9}
+.plan h3 {font-size:15px}
+.duration {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:9px 0}
+.duration label {font-size:13px;font-weight:700;color:var(--muted)}
+.duration input {margin-top:5px;background:#f6f1f7}
+#timecodes {font-variant-numeric:tabular-nums;max-height:160px;white-space:pre-line;overflow:auto;line-height:1.55;font-weight:680;margin:8px 0}
+#chat-examples .inside p {font-size:13px;margin:5px 0 8px}
+#chat-examples button {display:flex;align-items:center;width:100%;min-height:54px;padding:7px 0;gap:8px;text-align:left;font-size:14px}
+#chat-examples button+button {border-top:1px solid var(--line)}
+#chat-examples code {display:block;font:650 13px/1.5 Manrope,sans-serif;color:var(--muted)}
+#chat-examples .copy-label {display:flex;align-items:center;gap:5px;font-weight:780;font-size:13px;color:var(--pink)}
+#chat-examples .icon {width:17px;height:17px}
+.steps {padding:0 16px;list-style:none;counter-reset:step;margin:0}
+.step {align-items:flex-start;counter-increment:step;padding-block:14px}
+.step:before {content:counter(step);width:29px;height:29px;font-weight:800;border-radius:50%}
+.step p {font-size:13px;font-weight:570;margin-top:4px;letter-spacing:0}
+.rule summary {font-size:15px;min-height:61px}
+.rule ul {padding:0 0 18px 17px;margin:0;color:var(--muted);font-size:14px;line-height:1.55}
+.rule li+li {margin-top:10px}
+.rule li::marker {color:var(--pink)}
+.tiles {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-block:9px}
+.tiles div {padding:12px 5px 10px;border-radius:16px;text-align:center;background:#fff9;box-shadow:inset 0 1px #fff}
+.tiles b,.tiles small {display:block;overflow-wrap:anywhere;font-size:clamp(15px,4.7vw,19px)}
+.tiles small {font-size:12px;margin-top:3px}
+#traffic .tiles {margin-top:0}
+label.field {display:block;font-size:15px;font-weight:790;margin:15px 0 8px;letter-spacing:-.02em}
+.inp,select {font-size:16px;display:block;width:100%;padding:12px;min-height:48px;border-radius:15px;border:1px solid var(--line);background:#fff9;box-shadow:inset 0 1px 3px #4a00270b}
+select {font-weight:620}
+.inp:focus,select:focus {outline:2px solid var(--pink);outline-offset:1px}
+.check {display:flex;align-items:flex-start;min-height:44px;gap:12px;font-size:14px;line-height:1.45;font-weight:630;margin:12px 0;padding:4px 0;cursor:pointer}
+.check input {min-width:22px;width:22px;height:22px;accent-color:var(--pink)}
+#clipForm .field:first-child {margin-top:0}
+#clipForm small {display:block;margin-top:7px}
+#submitProblem:not(:empty),#caution:not(:empty) {margin:12px 0}
+#total {font-size:22px;letter-spacing:-.045em}
+#videos,#payments,#payouts,#pending {margin-top:10px}
+#lookup {margin:5px 0 12px}
+#authors .card {padding:14px;background:#fff9;box-shadow:inset 0 1px #fff}
+.status {display:inline-block;font-size:12px;font-weight:750;line-height:1.3;color:#694d9b;background:#eeeafa;padding:5px 10px;border-radius:15px;letter-spacing:-.01em}
+.status.good {background:#dbf5e9;color:var(--ok)}
+.status.negative {color:var(--risk);background:#ffe6e9}
+.large {display:block;font-size:24px;margin-top:12px}
+.details-link {display:inline-flex;gap:6px;align-items:center;min-height:44px;font-size:14px;max-width:100%}
+.details-link .icon {width:18px;height:18px}
+.reason {padding:12px 14px;border-radius:16px;background:#ffeeef;color:#85354e}
+dialog {
+  background:linear-gradient(135deg,#fff,#fff1f9f5);color:var(--ink);border:0;box-shadow:var(--glass),0 10px 45px #6323491a;
+  padding:23px;border-radius:28px;width:min(410px,92vw);max-height:85vh;max-height:calc(91dvh - var(--st) - var(--sb));overscroll-behavior:contain;
+}
+dialog::backdrop {background:#4524384a}
+dialog h2 {margin:0 0 12px}
+dialog .pair {margin-top:18px}
+dialog[open],[data-screen]:not([hidden]),details[open]>.inside {animation:appear .23s ease-out}
+.dock {
+  position:fixed;z-index:20;left:var(--sl);right:var(--sr);margin:auto;bottom:calc(var(--sb) + 14px);
+  width:min(415px,calc(100% - 2 * var(--pad) - var(--sl) - var(--sr)));isolation:isolate;
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:66px;padding:5px;border-radius:38px;background:#fffafdfa;
+  box-shadow:var(--glass),0 8px 26px #7d596624;touch-action:pan-y;
+}
+.dock button {
+  color:#5b5565;display:flex;flex-direction:column;justify-content:center;align-items:center;
+  gap:4px;line-height:1.15;position:relative;font-size:11px;font-weight:710;letter-spacing:-.02em;border-radius:32px;
+}
+.dock button svg {width:22px;height:22px;stroke-width:1.8;transition:transform .21s}
+.dock button[aria-current] {font-weight:800;color:#b90054}
+.dock button[aria-current] svg {fill:#ff679528}
+.ind {
+  pointer-events:none;position:absolute;inset:5px auto 5px 5px;width:calc((100% - 10px) / 4);border-radius:32px;
+  transition:transform .45s cubic-bezier(.18,.86,.2,1.09),scale .26s cubic-bezier(.2,.9,.3,1.28);
+  background:linear-gradient(158deg,#ffdeeda8,#ffbbd970 80%);
+  box-shadow:inset 0 1px 1px #fff,inset 0 0 0 1px #ffeaf3,inset 0 -1px 3px #bf23541a,0 2px 8px #76264e0d;
+}
+.dock:active .ind {
+  scale:1.06 1.12;background:linear-gradient(147deg,#fffaff92,#ffc7e45e);
+  box-shadow:inset 0 1px 1px white,inset 0 0 0 1px #fffc,inset 0 -2px 4px #e5668f33,0 4px 10px #843b6852;
+}
+.dock:active button[aria-current] svg {transform:scale(1.06)}
+#notice {
+  position:fixed;z-index:99;inset:auto 0 calc(96px + var(--sb));margin:auto;width:max-content;max-width:min(420px,90%);
+  background:#251c2ff5;color:#fff;border-radius:20px;box-shadow:0 4px 20px #342a4b24;font-size:14px;line-height:1.45;
+  padding:12px 18px;pointer-events:none;text-align:center;animation:appear .2s ease-out;
+}
+.float {transform-origin:85px 80px;animation:float 5.6s ease-in-out infinite}
+.jaw {transform-origin:19px 66px;animation:clap 5.6s ease-in-out infinite}
+.shine {transform-box:fill-box;transform-origin:center;animation:glint 5.6s ease-in-out infinite}
+#reload[aria-busy=true] svg {animation:spin .9s linear infinite}
+@keyframes spin {to{transform:rotate(1turn)}}
+@keyframes appear {from{opacity:.4;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes float {0%,100%{transform:translateY(1px) rotate(1deg)}50%{transform:translateY(-4px) rotate(-3deg)}}
+@keyframes clap {0%,5%,13%,100%{transform:rotate(-15deg)}9%,10%{transform:rotate(0)}}
+@keyframes glint {0%,13%,100%{transform:scale(.68)}9%{transform:scale(1.3)}22%{transform:scale(1)}}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  html:not(.lite) .dock {background:linear-gradient(148deg,#fff9,#fffd);-webkit-backdrop-filter:saturate(160%) blur(17px);backdrop-filter:saturate(160%) blur(17px)}
+  html:not(.lite) dialog::backdrop {-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+  html:not(.lite) .stack,html:not(.lite) .fund,html:not(.lite) .round {-webkit-backdrop-filter:saturate(125%) blur(14px);backdrop-filter:saturate(125%) blur(14px)}
+}
+@media(max-width:365px) {
+  :root {--pad:14px}
+  header {gap:7px}
+  h1 {font-size:22px}
+  h2 {font-size:19px}
+  .hero {padding:17px}
+  .hero .figure {right:-12px}
+  .hero .summary {min-height:90px}
+  .hero .balance-note {font-size:12px}
+  .card,.state,.fund {padding:14px}
+  .stack {padding-inline:13px}
+  .item {gap:9px;font-size:14px}
+  .pair .button {font-size:13px;padding-inline:6px}
+  .fund .ring {height:44px;width:44px}
+  .fund small {font-size:12px}
+  .tiles small {font-size:11px}
+  .tiles {gap:5px}
+  .dock button {font-size:10.5px}
+  dialog {padding:18px}
+}
+@media(max-height:490px){.dock{height:57px;bottom:calc(6px + var(--sb))}.dock button{gap:2px}.dock button svg{width:19px;height:19px}}
+@media(pointer:coarse){body:has(input:not([type=checkbox]):focus) .dock,body:has(input:not([type=checkbox]):focus):after {display:none}}
+@media(min-width:750px) {
+  main {padding-top:calc(29px + var(--st))}
+  main:has(#overview:not([hidden])) {max-width:932px}
+  #overview:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+  #overview .materials h2:first-child {margin-top:0}
+  #overview>div {min-width:0}
+}
+@media(hover:hover) and (pointer:fine) {
+  .button:hover:not(:disabled),.round:hover:not(:disabled) {filter:brightness(1.03)}
+  .item:hover b,summary:hover,.banner:hover,.details-link:hover {color:var(--pink)}
+}
+@media(prefers-reduced-transparency:reduce) {
+  html .dock,html body .stack,html body .card,html body .fund,html body dialog {background:white!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+}
+/* The controls use the same theme key and surface colours as the main app. */
+:root[data-theme=dark] {
+  color-scheme:dark;
+  --bg:#09090c; --ink:#fdfaff; --muted:#c4bdcb; --line:#f5deff21;
+  --pink:#ff96bd; --light-pink:#59253f; --ok:#82edc5; --risk:#ffabb7;
+  --ice:linear-gradient(145deg,#302c35c9,#1e1c24cb 59%,#24212ad9);
+  --glass:inset 0 1.5px 1px #ffffff23,inset 0 0 0 1px #ffffff12,
+    inset 0 -1.5px 2px #ffffff09,0 5px 22px #0003,0 2px 5px #0002;
+}
+[data-theme=dark] body:before {
+  background:radial-gradient(ellipse 66% 42% at 100% 18%,#9d21583b,transparent 94%),
+    radial-gradient(ellipse 82% 46% at 0 62%,#6559a529,transparent 84%),
+    linear-gradient(164deg,#09090c,#0d0b10 67%,#09090c);
+}
+[data-theme=dark] #team:after {border-color:#221b23;background:#ff7baa}
+[data-theme=dark] .hero {
+  background:radial-gradient(ellipse at 87% 32%,#c1337370,transparent 57%),
+    radial-gradient(ellipse at 8% 0%,#6d48674a,transparent 52%),
+    linear-gradient(122deg,#211b25,#281723 63%,#261920);
+  box-shadow:var(--glass),0 12px 26px #0003;
+}
+[data-theme=dark] .hero:after {
+  background:radial-gradient(ellipse at var(--lx,72%) var(--ly,21%),#ffb5d51a,transparent 47%);
+  box-shadow:inset 0 2px 4px #fff1;
+}
+[data-theme=dark] .hero strong {color:#fff}
+[data-theme=dark] :is(.hero p,.hero small,.balance-note,.progress-text) {color:#f7d6e6}
+[data-theme=dark] .progress-text b {color:#ffb3d2}
+[data-theme=dark] .hero .summary+.between {border-color:var(--line)}
+[data-theme=dark] .hero .progress {background:#ffffff29;box-shadow:inset 0 1px 2px #0002}
+[data-theme=dark] .progress div {background:linear-gradient(90deg,#ffa4c8,#ff5998)}
+[data-theme=dark] .button.primary {
+  color:#300d1b;background:linear-gradient(170deg,#ffa5c9,#ff6ba6);
+  box-shadow:inset 0 1px 1px #fffb,inset 0 -2px 4px #b4114d33,0 5px 15px #ff297729;
+}
+[data-theme=dark] .button.small {background:#ff629f26}
+[data-theme=dark] .fund .ring {background:conic-gradient(#ff78ad var(--ratio),#48404d 0)}
+[data-theme=dark] .ring:after {background:#201e25}
+[data-theme=dark] summary:after {border-color:#b5a5b6}
+[data-theme=dark] .stamp,[data-theme=dark] .step:before {
+  background:linear-gradient(145deg,#65243ff0,#482035);
+  box-shadow:inset 0 1px 1px #fff2,inset 0 -1px 2px #0002;
+}
+[data-theme=dark] .stamp.lilac {color:#cebcff;background:linear-gradient(145deg,#463669,#35284b)}
+[data-theme=dark] .stamp.coral {color:#ffb5a7;background:linear-gradient(145deg,#633733,#442621)}
+[data-theme=dark] .stamp.blue {color:#abd6ff;background:linear-gradient(145deg,#2a4563,#223553)}
+[data-theme=dark] :is(.plan,#authors .card,.tiles div) {background:#ffffff0e;box-shadow:inset 0 1px 1px #fff1}
+[data-theme=dark] :is(.inp,select,.duration input) {
+  color:var(--ink);background:#111015c9;border-color:#ffffff30;box-shadow:inset 0 1px 2px #0004;
+}
+[data-theme=dark] .inp::placeholder {color:#aaa1b0;opacity:1}
+[data-theme=dark] select option {background:#1c1a21;color:var(--ink)}
+[data-theme=dark] .status {background:#48365f;color:#e3d4ff}
+[data-theme=dark] .status.good {background:#1c4138;color:var(--ok)}
+[data-theme=dark] :is(.reason,.status.negative) {background:#502633;color:var(--risk)}
+[data-theme=dark] dialog {
+  background:linear-gradient(136deg,#2e2a33,#1c181ff7);box-shadow:var(--glass),0 18px 56px #0008;
+}
+[data-theme=dark] dialog::backdrop {background:#0009}
+[data-theme=dark] .dock {background:#19181dfa;box-shadow:var(--glass),0 9px 27px #0006}
+[data-theme=dark] .dock button {color:#c6c1ce}
+[data-theme=dark] .dock button[aria-current] {color:#ffacce}
+[data-theme=dark] .ind {
+  background:linear-gradient(150deg,#ff74b038,#ff578b1a);
+  box-shadow:inset 0 1px 1px #fff3,inset 0 0 0 1px #ffabcf17,inset 0 -1px 2px #ff81c51a,0 3px 9px #0002;
+}
+[data-theme=dark] .dock:active .ind {background:#fe86ad40;box-shadow:inset 0 1px 2px #fff4,0 4px 16px #0004}
+[data-theme=dark] #notice {background:#fce9f4;color:#20121e;box-shadow:0 4px 24px #0006}
+@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  html[data-theme=dark]:not(.lite) .dock {background:linear-gradient(148deg,#27232cc0,#16141ce8)}
+}
+@media(prefers-reduced-transparency:reduce) {
+  html[data-theme=dark] .dock,html[data-theme=dark] :is(.stack,.card,.fund,dialog) {background:#1d1b21!important}
+}
+html.lite .float,html.lite .jaw,html.lite .shine {animation:none}
+html.lite .ind {transition-duration:.12s}
+html.paused * {animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <a class="round" href="/" id="home" aria-label="Вернуться в Daruv" data-icon="back"></a>
+    <h1 id="heading" tabindex="-1">Партнёрка</h1>
+    <button data-page="admin" id="team" class="round" aria-label="Проверка заявок" data-icon="shield" hidden></button>
+    <button id="reload" class="round" aria-label="Обновить" data-icon="reload" hidden></button>
+  </header>
+  <div id="access" class="state" role="status" hidden></div>
+  <section id="overview" data-screen>
+    <div>
+      <div class="hero" id="hero">
+        <div class="summary">
+          <div class="amount">
+            <p id="balanceLabel">За 1 000 просмотров</p>
+            <strong id="balance">5 ₽</strong>
+            <div id="rate" class="balance-note">После проверки ролика</div>
+          </div>
+          <svg class="figure" viewBox="0 0 165 165" aria-hidden="true">
+            <defs>
+              <linearGradient id="rose" x1=".75" x2=".25" y1="0" y2="1">
+                <stop stop-color="#fb80b5"/><stop offset=".55" stop-color="#f43782"/><stop offset="1" stop-color="#b80956"/>
+              </linearGradient>
+              <linearGradient id="enamel" x1=".3" x2=".8" y1="0" y2="1">
+                <stop stop-color="#ffdaf0"/><stop offset=".2" stop-color="#ff95c6"/><stop offset=".7" stop-color="#fa5594"/><stop offset="1" stop-color="#e71d70"/>
+              </linearGradient>
+              <linearGradient id="zebra" x1="0" x2=".2" y1="0" y2="1">
+                <stop stop-color="#343044"/><stop offset=".5" stop-color="#433445"/><stop offset="1" stop-color="#1f1921"/>
+              </linearGradient>
+              <linearGradient id="frost" x1=".3" x2=".6" y1="0" y2="1">
+                <stop stop-color="white"/><stop offset=".5" stop-color="#fef9ff"/><stop offset="1" stop-color="#e1c8eb"/>
+              </linearGradient>
+              <radialGradient id="shade"><stop stop-color="#8a0b50" stop-opacity=".26"/><stop offset="1" stop-color="#8a0b50" stop-opacity="0"/></radialGradient>
+            </defs>
+            <ellipse cx="81" cy="144" rx="62" ry="12" fill="url(#shade)"/>
+            <g class="float">
+             <g transform="rotate(9 82 81)">
+              <path d="M20 66h124v51a19 19 0 0 1-19 19H39a19 19 0 0 1-19-19Z" fill="url(#rose)"/>
+              <path d="M21 67h116v48a16 16 0 0 1-16 16H37a16 16 0 0 1-16-16Z" fill="url(#enamel)" stroke="#ffc0df" stroke-width="2"/>
+              <path d="M25 81v32q0 12 11 13h31" stroke="#fff" stroke-width="2.8" opacity=".46" fill="none" stroke-linecap="round"/>
+              <path d="M27 92q51 7 105-10H27Z" fill="#fff" opacity=".17"/>
+              <path d="M20 65h123v11q0 7-7 7H27q-7 0-7-7Z" fill="url(#zebra)"/>
+              <path d="M39 66H54L43 82H28Zm31 0h15L74 82H59Zm31 0h15l-11 16H90Zm29 0h12v4l-8 12h-15Z" fill="url(#frost)"/>
+              <path d="M20 66h120" stroke="#27172e" stroke-width="2"/>
+              <g class="jaw" transform="rotate(-15 19 66)">
+                <rect x="19" y="45" width="125" height="20" rx="6" fill="url(#zebra)"/>
+                <path d="M27 46h15l12 17H39Zm31 0h15l12 17H70Zm31 0h15l12 17h-15Zm29 0h15l10 14-2 3h-11Z" fill="url(#frost)"/>
+                <path d="M24 46h112" stroke="#fff" stroke-opacity=".56" stroke-width="2"/>
+              </g>
+              <path d="M20 58q-4 0-4 5v13q0 5 5 5h14q3 0 1-4L24 60q-2-2-4-2Z" fill="#52435e" stroke="#766782"/>
+              <circle cx="22" cy="65" r="2.8" fill="url(#frost)"/>
+              <circle cx="25" cy="75" r="2" fill="url(#frost)"/>
+              <path d="M68 95q0-5 5-3l22 13q5 3 0 6l-21 12q-6 3-6-3Z" fill="#b21153" opacity=".6"/>
+              <path d="M67 92q0-5 5-3l22 13q5 3 0 6l-21 12q-6 3-6-3Z" fill="url(#frost)" stroke="white" stroke-width="1.5"/>
+             </g>
+             <path class="shine" d="M139 4Q141 20 153 21Q141 22 139 39Q137 22 125 21Q137 20 139 4Z" fill="#fff"/>
+             <path d="M14 98Q15 109 24 110Q15 111 14 122Q13 111 4 110Q13 109 14 98Z" fill="#fff"/>
+            </g>
+          </svg>
+        </div>
+        <div id="meter" hidden>
+          <div class="progress" role="progressbar" aria-label="До минимальной суммы вывода" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress"><div></div></div>
+          <button class="progress-text" data-page="cash"><span id="goal"></span><b>К выводу <span data-icon="next"></span></b></button>
+        </div>
+        <div id="heroAction"><a class="button primary wide" href="https://t.me/daruv_bot?start=partner">Открыть в Telegram</a></div>
+      </div>
+      <div id="fund" class="fund" hidden></div>
+      <div id="traffic" hidden>
+        <h2>Моя статистика</h2>
+        <div class="stack">
+          <details>
+            <summary id="statsLabel">За всё время</summary>
+            <div class="inside">
+              <small>За всё время</small><div id="mine"></div>
+              <p>Для каждого человека учитываем первый запуск по партнёрской ссылке. Новые пользователи впервые открыли Daruv по твоей ссылке.</p>
+              <p>В статистику покупок попадают прямые оплаты Plus в Stars новыми пользователями. Конверсия показывает, какая доля новых пользователей купила Plus. На выплаты влияют просмотры роликов.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+      <div id="guestInfo" class="card">
+        <h3>Общий фонд — 200 ₽ в неделю</h3>
+        <p>На всех авторов приходится 40 000 оплачиваемых просмотров. Остаток зависит от момента проверки. Вывод от 50 ₽.</p>
+      </div>
+    </div>
+    <div class="materials">
+      <h2>Для ролика</h2>
+      <div class="stack">
+        <button type="button" class="item" id="personal" data-copy aria-label="Скопировать партнёрскую ссылку" hidden>
+          <span class="stamp" data-icon="link"></span>
+          <span class="fill"><b>Моя ссылка</b><small id="personalUrl"></small></span>
+          <span data-icon="copy"></span>
+        </button>
+        <button type="button" class="item" data-copy="#daruv_bot" aria-label="Скопировать хештег Daruv">
+          <span class="stamp lilac" data-icon="hash"></span>
+          <span class="fill"><b>#daruv_bot</b><small>Добавь в описание</small></span>
+          <span data-icon="copy"></span>
+        </button>
+        <details id="banners">
+          <summary class="item"><span class="stamp coral" data-icon="film"></span><span class="fill"><b>Скачать баннеры</b><small>5 вариантов · MP4 · 6 секунд</small></span></summary>
+          <div class="inside">
+            <div id="files"></div>
+            <p>Убери зелёный фон и сохрани озвучку. Если загрузка недоступна, открой <a id="openAssets" href="/partners?banners" target="_blank" rel="noopener noreferrer">баннеры в браузере</a>.</p>
+          </div>
+        </details>
+        <details id="clock">
+          <summary class="item"><span class="stamp blue" data-icon="time"></span><span class="fill"><b>Таймкоды для монтажа</b><small>Когда вставлять баннер</small></span></summary>
+          <div class="inside">
+            <div class="plan">
+              <h3>Длина твоего видео</h3>
+              <div class="duration">
+                <label>Минуты<input class="inp" id="minutes" type="number" value="1" min="0" max="90" inputmode="numeric"></label>
+                <label>Секунды<input class="inp" id="seconds" type="number" value="0" min="0" max="59" inputmode="numeric"></label>
+              </div>
+              <p id="timeHint" aria-live="polite"></p>
+              <div id="timecodes"></div>
+              <button class="button small wide" id="copyTime" data-copy>Скопировать таймкоды</button>
+            </div>
+            <p>Ставь баннер в центр кадра на все 6 секунд. Если в конце осталось меньше 6 секунд, дополнительная вставка не нужна.</p>
+          </div>
+        </details>
+        <details id="chat-examples">
+          <summary class="item"><span class="stamp" data-icon="spark"></span><span class="fill"><b>Команды для чата</b><small>Два примера для съёмки</small></span></summary>
+          <div class="inside">
+            <p>Скопируй команду и отправь её в личку Daruv. Покажи результат без чужих переписок.</p>
+            <button type="button" data-copy=".layout Ghbdtn!" aria-label="Скопировать .layout Ghbdtn!">
+              <span class="fill"><b>Исправить раскладку</b><code>.layout Ghbdtn!</code></span>
+              <span class="copy-label">Скопировать<span data-icon="copy"></span></span>
+            </button>
+            <button type="button" data-copy=".обнять Я рядом" aria-label="Скопировать .обнять Я рядом">
+              <span class="fill"><b>Обнять с Дарувом</b><code>.обнять Я рядом</code></span>
+              <span class="copy-label">Скопировать<span data-icon="copy"></span></span>
+            </button>
+          </div>
+        </details>
+      </div>
+      <h2>Как участвовать</h2>
+      <ol class="stack steps">
+        <li class="step"><div><h3>Покажи Daruv в действии</h3><p>Сними, как бот решает задачу. Длина ролика от 6 секунд до 90 минут. Не показывай чужие переписки без разрешения.</p></div></li>
+        <li class="step"><div><h3>Добавь баннер и ссылку</h3><p>Помести баннер в середину каждой минуты. Укажи #daruv_bot в описании и свою ссылку в открытом профиле. Отметь рекламу.</p></div></li>
+        <li class="step"><div><h3>Пришли ролик на проверку</h3><p>Зачтём просмотры в пределах общего фонда. Если их станет больше, через сутки можно запросить перепроверку.</p></div></li>
+      </ol>
+      <button class="button inline wide" data-page="rules">Все правила <span data-icon="next"></span></button>
+    </div>
+  </section>
+  <section id="clips" data-screen hidden>
+    <div class="card" id="clipStats" hidden>
+      <p>Начислено за ролики</p>
+      <b id="total"></b><p id="totalViews"></p>
+      <p id="slots"></p>
+    </div>
+    <div id="clipAction"></div>
+    <div id="videos"></div>
+  </section>
+  <section id="submit" data-screen hidden>
+    <div id="submitFund" class="fund" hidden></div>
+    <div id="quota" hidden></div>
+    <form class="card" id="clipForm">
+      <label class="field" for="url">Ссылка на публикацию</label>
+      <input class="inp" id="url" type="url" placeholder="https://…" aria-describedby="formats" maxlength="600" autocapitalize="off" autocomplete="off" required>
+      <small id="formats">YouTube, VK, TikTok, Instagram, RUTUBE или Telegram. Пришли полную ссылку на открытый ролик с видимым счётчиком просмотров.</small>
+      <label class="field" for="banner">Баннер в видео</label>
+      <select required id="banner">
+        <option value="">Выбери баннер</option>
+      </select>
+      <small>В середине каждой минуты нужны все 6 секунд с озвучкой без зелёного фона.</small>
+      <label class="check"><input id="agree" type="checkbox" required>
+        <span>Я автор ролика. Принимаю правила и общий недельный лимит 200 ₽ на всех авторов. Просмотры сверх остатка на момент проверки не оплачиваются.</span>
+      </label>
+      <p class="error" role="alert" id="submitProblem"></p>
+      <div id="submitAction"></div>
+      <button type="button" class="button inline wide" data-page="rules">Прочитать правила</button>
+    </form>
+  </section>
+  <section id="cash" data-screen hidden>
+    <div class="hero" id="wallet" hidden>
+      <div class="summary"><div><p>Доступно к выводу</p><strong id="free"></strong><small id="odd"></small></div></div>
+      <div class="between"><small>В заявке</small><b id="held"></b></div>
+      <div class="between"><small>Выплачено</small><b id="paid"></b></div>
+    </div>
+    <div id="cashAction"></div>
+    <p class="note">Вывод от 50 ₽. По текущей ставке это 10 000 оплачиваемых просмотров. Перевод согласует администратор. Не сообщай пароли, данные карты и коды из SMS.</p>
+    <h2>История выплат</h2>
+    <div id="payments"></div>
+    <a class="button inline wide" href="https://t.me/daruv_bot?start=support">Связаться с поддержкой</a>
+  </section>
+  <section id="rules" data-screen hidden>
+    <p>Правила программы Daruv · версия 2. Ознакомься с условиями до публикации.</p>
+    <div class="stack" style="margin-top:14px">
+<details class="rule" open><summary>01 · Сначала проверь бюджет</summary><ul>
+<li>Общий фонд всех авторов — 200 ₽ за календарную неделю, то есть 40 000 новых просмотров. Обновляется в понедельник в 00:00 по Москве. Остаток не переносится.</li>
+<li>Подача не бронирует деньги. Остаток фонда определяется в момент подтверждения администратором. Если осталось 600 просмотров, а прирост составил 1 000, будут оплачены 600 (3 ₽). Остальные 400 не оплачиваются и повторно не засчитываются.</li>
+<li>Когда фонд исчерпан, новые подачи и перепроверки закрываются. Необработанные заявки остаются в очереди до следующей недели. Вывод накопленных денег работает всегда.</li>
+<li>Скопируй свою ссылку в «Обзоре». Замена её общей ссылкой лишает нас возможности проверить источник. Не публикуй ссылку другого автора.</li>
+</ul></details>
+<details class="rule"><summary>02 · Подготовь профиль и сценарий</summary><ul>
+<li>Используй свой открытый аккаунт. Убедись, что площадка позволяет разместить активную ссылку. Проверь переход до съёмки.</li>
+<li>В начале покажи задачу, затем запиши действие в Daruv и видимый результат. Пример — настрой автоответчик и отправь тестовое сообщение с другого аккаунта. Одной заставки или подписи недостаточно.</li>
+<li>Продолжительность от 6 секунд до 90 минут. Убери личные данные из кадра. Не выдавай постановочные результаты за настоящие.</li>
+</ul></details>
+
+<details class="rule"><summary>03 · Публикация и права</summary><ul>
+<li>Сними собственное видео длительностью до 90 минут включительно. Покажи, как ты используешь Daruv, или расскажи об одной функции на примере.</li>
+<li>Добавь <b>#daruv_bot</b> в описание самого видео. Закрепи в профиле кликабельную ссылку <b>из «Обзора»</b> и проверь её с другого аккаунта.</li>
+<li>Профиль, видео и счётчик просмотров должны быть открыты во время проверки. Оставь публикацию доступной до выплаты.</li>
+<li>Используй только свои материалы или те, на которые у тебя есть разрешение. Не показывай чужие переписки, лица, номера и имена без разрешения.</li>
+</ul></details>
+<details class="rule"><summary>04 · Баннер и звук</summary><ul>
+<li>Выбери один из пяти официальных баннеров. Используй все 6 секунд с оригинальной озвучкой. При подаче укажи его номер.</li>
+<li>Раздели ролик на минуты. В середине каждой минуты размести баннер по центру кадра. Для ролика в 60 секунд это 00:27–00:33. Во второй минуте — 01:27–01:33.</li>
+<li>Для короткого ролика помести вставку в середину. В неполной последней минуте от 6 секунд тоже поставь её посередине. Если в конце осталось меньше 6 секунд, дополнительная вставка не нужна. Одно видео должно вмещать полную вставку.</li>
+<li>Удали зелёный фон хромакеем. Проверь края при увеличении, убери зелёную кайму и не вырезай части логотипа.</li>
+<li>Сохрани пропорции, цвет, скорость и надписи. Не перекрывай баннер субтитрами, кнопками, стикерами или другой рекламой.</li>
+<li>Приглуши музыку на время вставки. Озвучка должна быть разборчивой даже на динамике телефона.</li>
+</ul></details>
+<details class="rule"><summary>05 · Содержание и безопасность</summary><ul>
+<li>Запрещены порно, эротика, шокирующие сцены, жестокость, травля, дискриминация и опасные челленджи.</li>
+<li>Не рекламируй мошенничество, азартные игры, наркотики, оружие и способы обхода защиты.</li>
+<li>Не обещай гарантированный заработок или функции, которых в Daruv нет. Не представляйся сотрудником команды.</li>
+<li>Не запрашивай пароли, платежи и коды входа. Не используй поддельные страницы, редиректы и ссылки на копии бота.</li>
+<li>Обозначь рекламное сотрудничество. Соблюдай правила площадки и применимые требования к маркировке рекламы.</li>
+</ul></details>
+<details class="rule"><summary>06 · Проверка просмотров</summary><ul>
+<li>Отправь прямую HTTPS-ссылку на конкретную публикацию. Подходят YouTube, VK, TikTok, Instagram, RUTUBE и публичные посты Telegram. Для TikTok открой полную ссылку с @именем и /video/.</li>
+<li>Проверку проводит администратор. При споре он может запросить статистику публикации или подтверждение авторства через поддержку.</li>
+<li>Накрутка, покупные показы, боты, обмен просмотрами и мотивированный трафик запрещены. Не отправляй дубли и перезаливы.</li>
+<li>До 15 подач и перепроверок суммарно за сутки. Если просмотров стало больше, запроси перепроверку через 24 часа после предыдущей подачи. Оплачивается только прирост.</li>
+<li>Если ролик отклонён, прочитай причину в разделе «Ролики», исправь нарушение и подай его снова. Спорные решения можно обсудить через поддержку бота, указав номер ролика.</li>
+</ul></details>
+<details class="rule"><summary>07 · Начисления и вывод</summary><ul>
+<li>1 000 подтверждённых просмотров приносят 5 ₽. Два оплачиваемых просмотра дают 1 копейку. Нечётный остаток сохраняется до следующего просмотра, в том числе с другого ролика. Старые начисления сохранены. Просмотры разных принятых роликов складываются.</li>
+<li>При балансе от 50 ₽ можно запросить всю доступную сумму. Можно иметь одну открытую заявку. Новые начисления учитываются отдельно.</li>
+<li>Заявку проверяет администратор. Способ выплаты согласуется через поддержку Daruv. Никаких предоплат, кодов из SMS или секретных данных карты.</li>
+<li>При отказе зарезервированные деньги возвращаются на баланс. Статус и причина видны в истории выплат. Если платёж отмечен отправленным и не дошёл, передай в поддержку номер заявки.</li>
+</ul></details>
+
+    </div>
+    <button class="button wide" id="exitRules">К обзору</button>
+  </section>
+  <section id="admin" data-screen hidden>
+    <div class="fund" id="adminFund"></div>
+    <div class="stack" style="margin-block:12px">
+      <details id="statistics">
+        <summary>Статистика авторов</summary>
+        <div class="inside">
+          <input class="inp" type="search" id="lookup" aria-label="Поиск автора" placeholder="Имя или ID" autocomplete="off">
+          <div id="authors"></div>
+        </div>
+      </details>
+    </div>
+    <p>Проверь профиль, хештег, монтаж и счётчик просмотров в самой публикации. Здесь видно до 50 самых ранних заявок каждого типа.</p>
+    <h2>Вывод</h2><div id="payouts"></div>
+    <h2>Ролики</h2><div id="pending"></div>
+  </section>
+</main>
+<nav class="dock" aria-label="Разделы партнёрки">
+  <div class="ind" aria-hidden="true"></div>
+  <button data-page="overview" data-icon="home">Обзор</button>
+  <button data-page="clips" data-icon="film">Ролики</button>
+  <button data-page="cash" data-icon="wallet">Вывод</button>
+  <button data-page="rules" data-icon="rules">Правила</button>
+</nav>
+<div id="notice" role="status" hidden></div>
+<dialog id="modal" aria-labelledby="title" aria-describedby="desc">
+  <form id="action">
+    <h2 id="title"></h2>
+    <p id="desc"></p>
+    <div id="field"></div>
+    <p id="caution" class="error" role="alert"></p>
+    <div class="pair">
+      <button type="button" class="button" id="cancel">Отмена</button>
+      <button class="button primary" id="apply">Подтвердить</button>
+    </div>
+  </form>
+</dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const dock = document.querySelector('.dock');
+const isLite = navigator.connection?.saveData || navigator.deviceMemory <= 3 ||
+  navigator.hardwareConcurrency <= 4 || matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (isLite) document.documentElement.classList.add('lite');
+const paths = {
+  back:'M14.8 5 7.5 12l7.3 7', next:'M9.2 5l7.3 7-7.3 7',
+  shield:'M12 2 21 6v6q-1 7-9 10-8-3-9-10V6ZM8 12l3 3 5-6',
+  reload:'M20 5v6h-6m6 0a8.3 8.3 0 1 0-1.6 6.2',
+  link:'M10 14a4.7 4.7 0 0 0 6.6 0l3-3a4.7 4.7 0 0 0-6.6-6.6l-1.5 1.5M14 10a4.7 4.7 0 0 0-6.6 0l-3 3a4.7 4.7 0 0 0 6.6 6.6l1.5-1.5',
+  copy:'M8 11q0-3 3-3h7q3 0 3 3v7q0 3-3 3h-7q-3 0-3-3ZM4 16q-1 0-1-2V6q0-3 3-3h8q2 0 2 1',
+  hash:'M10 3 6 21M18 3l-4 18M4 9h17M3 15h17',
+  time:'M22 12a10 10 0 1 0-20 0 10 10 0 0 0 20 0ZM12 6v6l4 2',
+  spark:'M10 4Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 4ZM19 2v6M16 5h6',
+  home:'M3 10 12 2l9 8v9q0 2-2 2h-4V14H9v7H5q-2 0-2-2Z',
+  film:'M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3ZM3 9h18M7 3l3 6m4-6 3 6m-7 3 5 3-5 3Z',
+  wallet:'M19 9V4L5 6q-2 .4-2 2.5V18q0 2 2 2h15V9H5q-2 0-2-1M20 13h-4a1.5 1.5 0 0 0 0 3h4',
+  rules:'M7 3h10q2 0 2 2v14q0 2-2 2H7q-2 0-2-2V5q0-2 2-2ZM9 8h6M9 12h6M9 16h3',
+  download:'M12 3v12M7 10l5 5 5-5M3 16v2q0 3 3 3h12q3 0 3-3v-2',
+  plus:'M5 12h14M12 5v14', out:'M6 18 18 6M7 6h11v11', ok:'m4 12 5 5L20 6'
+};
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const path = document.createElementNS(ns, 'path');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  path.setAttribute('d', paths[name]);
+  svg.append(path);
+  return svg;
+}
+for (const node of document.querySelectorAll('[data-icon]')) node.prepend(icon(node.dataset.icon));
+
+// The dashboard contains user-controlled names, URLs and moderation notes.
+// Insert text as text nodes. Only validated links receive an href.
+function el(tag, cls, ...children) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  node.append(...children);
+  return node;
+}
+function btn(label, cls, handler) {
+  const node = el('button', 'button ' + cls, label);
+  node.type = 'button';
+  if (handler) node.onclick = handler;
+  return node;
+}
+function external(href, label) {
+  const a = el('a', 'details-link', label, icon('out'));
+  a.href = href;
+  a.rel = 'noopener noreferrer';
+  a.target = '_blank';
+  return a;
+}
+const hosts = new Set(['youtube.com','m.youtube.com','youtu.be','tiktok.com','vk.com','vkvideo.ru','instagram.com','rutube.ru','t.me']);
+function publicVideo(value) {
+  if (typeof value !== 'string' || !/^https:\/\//i.test(value)) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+        hosts.has(url.hostname.replace(/^www\./, '')) && !/[\s\\]/.test(value)) return url;
+  } catch {}
+  return null;
+}
+// The server fills in the configured bot name in literal Telegram links.
+const profilePrefix = 'https://t.me/daruv_bot?start=da_';
+function safeProfile(value) {
+  return typeof value === 'string' && value.startsWith(profilePrefix) &&
+    /^[0-9a-f]{16}$/.test(value.slice(profilePrefix.length)) ? value : '';
+}
+const headings = {overview:'Партнёрка',clips:'Мои ролики',cash:'Вывод',rules:'Правила',submit:'Новый ролик',admin:'Проверка'};
+const names = {pending:'На проверке',verified:'Принято',rejected:'Отклонено',unchanged:'Без изменений',paid:'Отправлено',returned:'Возвращено'};
+const hints = {
+  budget:'Общий фонд исчерпан. Он обновится в понедельник в 00:00 МСК.',
+  terms:'Правила изменились. Обнови кабинет и прочитай их снова.',
+  rules:'Прими правила перед отправкой.', banner:'Выбери номер баннера в ролике.',
+  duplicate:'Этот ролик уже подан. Свои заявки можно проверить в разделе «Ролики».',
+  url:'Проверь полную HTTPS-ссылку на публикацию. Для TikTok нужен адрес с @именем и /video/.',
+  stale:'Заявка изменилась. Обнови список и проверь её статус.',
+  balance:'Баланс изменился. Обнови кабинет и сверь сумму перед заявкой.',
+  views:'Введи общее число просмотров, не меньше предыдущего.',
+  note:'Укажи причину от 3 до 200 символов без переносов строки.',
+  wait:'Перепроверка доступна через 24 часа после подачи.',
+  limit:'За последние сутки уже использовано 15 заявок.',
+  unauthorized:'Сеанс завершён. Открой /partner в боте.',
+  access_required:'Подключи Daruv через /start.', forbidden:'Доступ к кабинету изменился. Снова открой /partner.',
+  offline:'Не удалось обновить кабинет. Проверь соединение и повтори попытку.',
+  storage:'Сервис временно недоступен. Попробуй обновить через несколько секунд.',
+  uncertain:'Не удалось узнать результат. Обнови кабинет и проверь историю перед повтором.'
+};
+const clock = new Intl.DateTimeFormat('ru-RU', {timeZone:'Europe/Moscow', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+const shortDate = new Intl.DateTimeFormat('ru-RU', {timeZone:'Europe/Moscow', day:'numeric', month:'short',year:'numeric'});
+const integer = new Intl.NumberFormat('ru-RU');
+const num = n => integer.format(n || 0);
+const money = n => (n / 100).toLocaleString('ru-RU', {minimumFractionDigits:n % 100 ? 2 : 0,maximumFractionDigits:3}) + ' ₽';
+const moment = t => clock.format(t * 1000) + ' МСК';
+const positions = {};
+let tg, token = '', data = null, section = '', beforeRules = 'overview', beforeSubmit = 'overview';
+let pending = '', receivedAt = 0, stale = false, noticeTimer, dialogAction, authorsCount = 20;
+const now = () => data.server_time + Math.floor((performance.now() - receivedAt) / 1000);
+const isAdmin = () => Array.isArray(data?.queue) && Array.isArray(data?.requests) && Array.isArray(data?.authors);
+const canSubmit = () => data && data.remaining > 0 && data.submissions_left > 0 && !stale;
+const canWithdraw = () => data && !stale && !data.held && data.available >= data.minimum;
+function notify(message) {
+  clearTimeout(noticeTimer);
+  $('notice').textContent = message;
+  $('notice').hidden = false;
+  noticeTimer = setTimeout(() => $('notice').hidden = true, 4000);
+}
+function alertUser(message = '') {
+  $('access').replaceChildren();
+  $('access').hidden = !message;
+  if (!message) return;
+  $('access').append(el('p', 'error', message));
+  if (token) $('access').append(btn('Обновить кабинет', 'inline', () => load(true)));
+}
+function goHome() {
+  // Only use session storage while moving between the two same-origin pages.
+  if (token) try { sessionStorage.setItem('daruv-init', token); } catch {}
+  location.assign('/');
+}
+function back() {
+  if ($('modal').open) return $('modal').close();
+  if (section === 'overview') return goHome();
+  page(section === 'rules' ? beforeRules : section === 'submit' ? beforeSubmit : 'overview');
+}
+function page(key) {
+  if (key === section || !Object.prototype.hasOwnProperty.call(headings, key) ||
+      (key === 'admin' && !isAdmin()) || (key === 'submit' && !data)) return;
+  const prior = section;
+  if (prior) positions[prior] = window.scrollY;
+  if (key === 'rules') {
+    beforeRules = prior || 'overview';
+    $('exitRules').textContent = beforeRules === 'submit' ? 'Вернуться к ролику' : beforeRules === 'overview' ? 'К обзору' : 'Назад';
+  }
+  if (key === 'submit' && prior !== 'rules') beforeSubmit = prior || 'overview';
+  section = key;
+  document.activeElement?.blur();
+  for (const node of document.querySelectorAll('[data-screen]')) node.hidden = node.id !== section;
+  const active = key === 'submit' ? 'clips' : key === 'admin' ? 'overview' : key;
+  dock.querySelectorAll('button').forEach((item,i) => {
+    if (item.dataset.page === active) {
+      item.setAttribute('aria-current','page');
+      dock.querySelector('.ind').style.transform = 'translateX(' + 100 * i + '%)';
+    } else item.removeAttribute('aria-current');
+  });
+  $('heading').textContent = headings[key];
+  $('home').setAttribute('aria-label',key === 'overview' ? 'Вернуться в Daruv' : 'Назад');
+  render();
+  if (prior) {
+    $('heading').focus({preventScroll:true});
+    try { tg?.HapticFeedback?.selectionChanged(); } catch {}
+  }
+  window.scrollTo(0, positions[key] || 0);
+}
+$('home').onclick = event => { event.preventDefault(); back(); };
+$('exitRules').onclick = back;
+$('reload').onclick = () => load(true);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('modal').open && section !== 'overview') back();
+});
+document.addEventListener('click', event => {
+  const link = event.target.closest('a[href^="https://t.me/"]');
+  if (link && tg?.openTelegramLink) {
+    try { tg.openTelegramLink(link.href); event.preventDefault(); } catch {}
+    return;
+  }
+  const b = event.target.closest('button');
+  if (!b || b.disabled) return;
+  if (b.dataset.page) page(b.dataset.page);
+  if (b.dataset.copy) copyText(b);
+});
+async function copyText(button) {
+  const value = button.dataset.copy;
+  let done = false;
+  try { await navigator.clipboard.writeText(value); done = true; } catch {
+    const field = el('textarea');
+    field.style.cssText = 'position:fixed;top:0;left:-200vw';
+    field.value = value;
+    document.body.append(field);
+    try { field.focus({preventScroll:true}); field.select(); done = document.execCommand('copy'); } catch {}
+    field.remove();
+    button.focus({preventScroll:true});
+  }
+  if (!done) return window.prompt('Скопируй текст',value);
+  const target = button.querySelector('[data-icon="copy"]');
+  if (target) {
+    clearTimeout(button.restore);
+    target.replaceChildren(icon('ok'));
+    button.restore = setTimeout(() => target.replaceChildren(icon('copy')), 1400);
+  }
+  notify(button.id === 'personal' ? 'Ссылка скопирована' : button.id === 'copyTime' ? 'Таймкоды скопированы' :
+    button.closest('#chat-examples') ? 'Команда скопирована' : 'Хештег скопирован');
+}
+
+const banners = ['Помощник','Автоответчик','Стили','Озвучка','Чат'];
+banners.forEach((name, i) => {
+  const file = 'Daruv-' + (i + 1) + '.mp4';
+  const a = el('a', 'banner',el('b','','0' + (i + 1)),el('span','fill',name),el('small','','MP4'),icon('download'));
+  a.href = '/' + file;
+  a.download = file;
+  a.setAttribute('aria-label','Скачать баннер №' + (i + 1) + ' · ' + name);
+  a.onclick = event => {
+    try {
+      if (tg?.isVersionAtLeast?.('8.0') && tg.downloadFile && location.protocol === 'https:') {
+        tg.downloadFile({url:a.href,file_name:file});
+        event.preventDefault();
+      }
+    } catch { /* Older clients can still download the same-origin file. */ }
+  };
+  $('files').append(a);
+  $('banner').add(new Option('№' + (i + 1) + ' · ' + name, String(i + 1)));
+});
+$('openAssets').onclick = e => {
+  if (tg?.openLink) try { tg.openLink(e.currentTarget.href); e.preventDefault(); } catch {}
+};
+const pad = n => String(n).padStart(2, '0');
+function timecode(seconds) {
+  return pad(Math.floor(seconds / 60)) + ':' + pad(Math.floor(seconds % 60)) + (seconds % 1 ? ',5' : '');
+}
+function plan() {
+  const mins = $('minutes').valueAsNumber, secs = $('seconds').valueAsNumber;
+  const duration = mins * 60 + secs;
+  const ok = Number.isInteger(mins) && Number.isInteger(secs) && mins >= 0 && secs >= 0 &&
+    secs < 60 && duration >= 6 && duration <= 5400;
+  const rows = [];
+  if (ok) for (let t = 0; t + 6 <= duration; t += 60) {
+    const centre = t + Math.min(60,duration-t) / 2;
+    rows.push(timecode(centre-3) + ' – ' + timecode(centre+3));
+  }
+  $('timeHint').textContent = ok ? 'Вставок по 6 секунд — ' + rows.length :
+    'От 6 секунд до 90 минут. В поле секунд укажи число от 0 до 59.';
+  $('timeHint').classList.toggle('error',!ok);
+  $('timecodes').textContent = rows.join('\n');
+  $('copyTime').hidden = !ok;
+  $('copyTime').dataset.copy = rows.join('\n');
+}
+$('minutes').oninput = $('seconds').oninput = plan;
+plan();
+$('chat-examples').addEventListener('toggle', ({currentTarget: panel}) => {
+  if (panel.open && section === 'overview' && panel.getBoundingClientRect().bottom > dock.getBoundingClientRect().top) {
+    const delta=panel.getBoundingClientRect().bottom-dock.getBoundingClientRect().top+8;
+    window.scrollBy({top:Math.ceil(delta),behavior:isLite?'instant':'smooth'});
+  }
+});
+
+function guestAction() {
+  if (!token) {
+    const a = el('a','button primary wide','Открыть в Telegram',icon('out'));
+    a.href = 'https://t.me/daruv_bot?start=partner';
+    return a;
+  }
+  if (!pending) return btn('Обновить кабинет','wide', () => load(true));
+  const b = btn('Загрузка…','wide');
+  b.disabled = true;
+  return b;
+}
+function addVideo() {
+  if (!data) return guestAction();
+  if (stale) return btn('Обновить кабинет','wide', () => load(true));
+  const b = btn(canSubmit() ? 'Добавить ролик' : 'Когда можно подать ролик?',canSubmit() ? 'wide primary' : 'wide');
+  b.prepend(icon(canSubmit() ? 'plus' : 'time'));
+  b.dataset.page = 'submit';
+  return b;
+}
+function budget(target) {
+  target.hidden = !data;
+  target.replaceChildren();
+  if (!data) return;
+  const remaining = data.remaining;
+  const ratio = remaining / 40000 * 100;
+  const percent = !ratio || ratio >= 1 ? Math.floor(ratio) + '%' : '<1%';
+  const ring = el('div','ring',el('b','',percent));
+  ring.style.setProperty('--ratio',ratio + '%');
+  ring.setAttribute('aria-hidden','true');
+  const heading = el('b','',remaining ? 'Общий фонд недели' : 'Фонд недели исчерпан');
+  const left = el('small','',remaining ? money(remaining / 2) + ' из 200 ₽ на всех' : 'Приём роликов на паузе');
+  const extra = el('details','',el('summary','',ring,el('span','fill',heading,left)),
+    el('p','',num(remaining) + ' из 40 000 просмотров ещё можно оплатить. Подача заявки не резервирует деньги. За просмотры сверх остатка на момент проверки оплаты нет.'),
+    el('p','','Фонд обновится ' + moment(data.week_end) + '. Если он закончится раньше, очередь сохранится. Вывести накопленное можно и при нулевом остатке.'));
+  target.append(extra);
+}
+function quotaMessage() {
+  if (stale) return 'Обнови данные и проверь статус предыдущих заявок.';
+  if (!data.remaining) return 'Новые подачи и перепроверки откроются ' + moment(data.week_end) + '.';
+  if (!data.submissions_left) return 'Использованы все 15 заявок за 24 часа. Следующая будет доступна ' + moment(data.next_submission_at) + '.';
+  return 'Осталось ' + num(data.submissions_left) + ' из 15 заявок за 24 часа.';
+}
+function drawAmount(target, label) {
+  target.textContent = label;
+  target.classList.toggle('long',label.length > 8);
+}
+function metrics(s,admin = false) {
+  const tiles = el('div','tiles');
+  const rate = s.fresh ? (s.buyers / s.fresh).toLocaleString('ru-RU',{style:'percent',maximumFractionDigits:1}) : '—';
+  const fields = [[num(s.starts),'Запуски'],[num(s.fresh),'Новые'],[num(s.buyers),'Купили'],
+    [num(s.purchases),'Покупки'],[num(s.stars),'Stars'],[rate,'Конверсия']];
+  for (const [value,name] of fields) tiles.append(el('div','',el('b','',value),el('small','',name)));
+  if (!admin) return tiles;
+  const totals = el('p','','Подано ' + num(s.clips) + ' · ' + num(s.views) + ' просм. · Начислено ' + money(s.earned));
+  const wallet = el('p','','Доступно ' + money(s.earned - s.held - s.paid) + ' · В заявке ' + money(s.held) + ' · Выплачено ' + money(s.paid));
+  return el('div','',tiles,totals,wallet);
+}
+function renderOverview() {
+  $('balanceLabel').textContent = data ? 'На балансе' : 'За 1 000 просмотров';
+  drawAmount($('balance'), data ? money(data.available) : '5 ₽');
+  $('rate').textContent = data ? '5 ₽ за 1 000 просмотров' : 'После проверки ролика';
+  $('traffic').hidden = $('meter').hidden = !data;
+  $('guestInfo').hidden = !!data;
+  $('heroAction').replaceChildren(addVideo());
+  budget($('fund'));
+  if (!data) return;
+  const progress = Math.min(100,Math.max(0,100 * data.available / data.minimum));
+  $('progress').setAttribute('aria-valuenow',String(Math.floor(progress)));
+  $('progress').firstElementChild.style.width = progress + '%';
+  $('goal').textContent = data.held ? money(data.held) + ' в заявке' :
+    data.available >= data.minimum ? 'Можно вывести' : 'До вывода ещё ' + money(data.minimum - data.available);
+  const link = safeProfile(data.url);
+  $('personal').hidden = !link;
+  $('personalUrl').textContent = link ? 'Добавь в профиль' : '';
+  $('personal').dataset.copy = link;
+  $('statsLabel').replaceChildren(el('span','','Запуски по ссылке'),el('b','',num(data.stats.starts)));
+  $('mine').replaceChildren(metrics(data.stats));
+}
+function renderSubmit() {
+  budget($('submitFund'));
+  $('quota').hidden = !data;
+  $('quota').textContent = data ? quotaMessage() : '';
+  $('clipForm').hidden = !canSubmit();
+  if (!canSubmit()) {
+    $('quota').append(btn('Обновить', 'inline wide', () => load(true)));
+    return;
+  }
+  const submit = btn('Отправить на проверку','wide primary');
+  submit.type = 'submit';
+  submit.dataset.lock = 'submit';
+  $('submitAction').replaceChildren(submit);
+}
+function mutation(op, record, label, cls = 'small wide') {
+  const b = btn(label,cls,() => confirmOp(op,record));
+  b.dataset.op = op;
+  b.dataset.lock = op;
+  if (record) b.dataset.id = record.id;
+  return b;
+}
+function renderCash() {
+  $('wallet').hidden = !data;
+  if (!data) {
+    $('cashAction').replaceChildren(guestAction());
+    $('payments').replaceChildren(el('p','','История будет доступна в Telegram.'));
+    return;
+  }
+  drawAmount($('free'),money(data.available));
+  $('odd').textContent = data.odd ? 'Ещё один просмотр учтём в следующей паре' : 'Минимум ' + money(data.minimum);
+  $('held').textContent = money(data.held);
+  $('paid').textContent = money(data.paid);
+  const next = canWithdraw() ? mutation('withdraw',null,'Вывести ' + money(data.available),'primary wide') :
+    stale ? btn('Обновить кабинет','wide',() => load(true)) :
+    el('div','state',data.held ? 'У тебя уже есть заявка на проверке.' : 'До вывода ещё ' + money(data.minimum - data.available));
+  $('cashAction').replaceChildren(next);
+  historyPage('cash');
+}
+function renderClips() {
+  $('clipStats').hidden = !data;
+  $('clipAction').replaceChildren(addVideo());
+  if (!data) {
+    $('videos').replaceChildren(el('p','note','Открой кабинет в Telegram, чтобы отправить ролик на проверку.'));
+    return;
+  }
+  $('total').textContent = money(data.total);
+  $('totalViews').textContent = 'Учтено ' + num(data.eligible) + ' из ' + num(data.views) + ' просмотров.';
+  $('slots').textContent = quotaMessage();
+  historyPage('clips');
+}
+function clipDetails(card,x,admin) {
+  const url = publicVideo(x.url);
+  if (url) card.append(external(url.href, url.hostname + url.pathname));
+  else card.append(el('p','error','Ссылка недоступна. Проверь данные публикации.'));
+  card.append(el('p','','Баннер №' + x.banner + ' · ' + num(x.views) + ' просм. · ' + money(x.legacy + x.counted / 2)));
+  if (admin) {
+    const profile = safeProfile(profilePrefix + x.code);
+    if (profile) card.append(el('p','', 'Ссылка в профиле · ', el('b','',profile)));
+    return;
+  }
+  if (x.state === 'rejected') {
+    if (canSubmit() && url) card.append(btn('Исправить и подать снова','small wide',() => {
+      $('url').value = url.href;
+      $('banner').value = String(x.banner);
+      $('agree').checked = false;
+      $('submitProblem').textContent = '';
+      positions.submit = 0;
+      page('submit');
+    }));
+    return;
+  }
+  if (!['verified','unchanged'].includes(x.state)) return;
+  const opens = x.submitted + 86400;
+  if (now() < opens) card.append(el('p','', 'Перепроверка откроется ' + moment(opens) + '.'));
+  else if (canSubmit()) card.append(mutation('renew',x,'Запросить перепроверку'));
+}
+function entry(x,cash,admin) {
+  const style = ['paid','verified'].includes(x.state) ? 'good' : ['rejected','returned'].includes(x.state) ? 'negative' : '';
+  const status = el('span','status ' + style, names[x.state] || 'Без статуса');
+  const name = '№' + x.id + ' · ' + shortDate.format((cash ? x.requested : x.submitted) * 1000);
+  const card = el('article','card',el('div','between',el('h3','',name),status));
+  if (admin) {
+    const by = el('div','between',el('small','','ID ' + x.owner));
+    if (/^[a-zA-Z0-9_]{1,40}$/.test(x.handle)) by.append(external('https://t.me/' + x.handle,'@' + x.handle));
+    card.append(by);
+  }
+  if (cash) card.append(el('b','large',money(x.amount)));
+  if (x.reason) card.append(el('p','reason',x.reason));
+  if (!cash) clipDetails(card,x,admin);
+  if (admin) {
+    const choices = el('div','pair');
+    if (cash || data.remaining || x.views) choices.append(mutation(cash ? 'paid' : 'verify',x,cash ? 'Уже перевёл' : 'Подтвердить','primary'));
+    else card.append(el('p','', 'Нет остатка фонда. Ролик можно оставить в очереди до обновления.'));
+    choices.append(mutation(cash ? 'return' : 'decline',x,cash ? 'Вернуть' : 'Отклонить',''));
+    card.append(choices);
+  }
+  return card;
+}
+function historyPage(key) {
+  const cash = key === 'cash', rows = data[key];
+  const target = $(cash ? 'payments' : 'videos');
+  const children = rows.map(x => entry(x,cash,false));
+  if (!rows.length) children.push(el('div','state',cash ? 'Здесь появятся твои заявки на вывод.' : 'Здесь появятся твои ролики и результаты проверки.'));
+  if (data[key + '_before']) {
+    const more = btn('Показать ещё','wide',() => load(false,key));
+    more.dataset.lock = 'more';
+    children.push(more);
+  }
+  target.replaceChildren(...children);
+}
+function authors() {
+  $('authors').replaceChildren();
+  if (!isAdmin() || !$('statistics').open) return;
+  const query = $('lookup').value.trim().toLowerCase().replace(/^@/,'');
+  const rows = data.authors.filter(s => (s.clips || s.starts) &&
+    (String(s.owner).includes(query) || (s.username || '').toLowerCase().includes(query)));
+  if (!rows.length) $('authors').append(el('p','',query ? 'Никого не нашли.' : 'Пока нет роликов или запусков.'));
+  for (const s of rows.slice(0,authorsCount)) {
+    const name = s.username ? '@' + s.username : 'Автор';
+    $('authors').append(el('div','card',el('h3','',name + ' · ' + s.owner),metrics(s,true)));
+  }
+  if (rows.length > authorsCount) $('authors').append(btn('Ещё авторы','small wide',() => {
+    authorsCount += 20;
+    authors();
+  }));
+}
+$('lookup').oninput = () => { authorsCount = 20; authors(); };
+$('statistics').ontoggle = authors;
+function renderAdmin() {
+  if (!isAdmin()) return;
+  budget($('adminFund'));
+  authors();
+  for (const [target,rows,cash] of [[$('payouts'),data.requests,true],[$('pending'),data.queue,false]]) {
+    target.replaceChildren(...rows.map(x => entry(x,cash,true)));
+    if (!rows.length) target.append(el('p','state','Очередь пуста.'));
+  }
+}
+function markBusy() {
+  $('reload').disabled = !!pending;
+  $('reload').setAttribute('aria-busy',String(!!pending));
+  for (const b of document.querySelectorAll('[data-lock]')) {
+    b.disabled = !!pending || stale;
+    if (b.dataset.lock === 'submit') b.textContent = pending === 'submit' ? 'Отправляем…' : 'Отправить на проверку';
+    if (b.dataset.lock === 'more') b.textContent = pending === 'more' ? 'Загрузка…' : 'Показать ещё';
+  }
+  for (const node of [$('url'),$('banner'),$('agree')]) node.disabled = pending === 'submit';
+}
+function render() {
+  $('team').hidden = !isAdmin() || ['admin','submit','rules'].includes(section);
+  $('team').classList.toggle('empty', !data?.queue?.length && !data?.requests?.length);
+  $('reload').hidden = !token || section === 'rules';
+  const draw = {overview:renderOverview,cash:renderCash,clips:renderClips,submit:renderSubmit,admin:renderAdmin};
+  draw[section]?.();
+  markBusy();
+}
+
+function input(label,id,type,attributes) {
+  const field = el('input','inp');
+  Object.assign(field, {id,type,required:true}, attributes);
+  const caption = el('label','field',label);
+  caption.htmlFor = id;
+  $('field').append(caption,field);
+  return field;
+}
+function check(id,label) {
+  const field = el('input');
+  Object.assign(field, {id,type:'checkbox',required:true});
+  $('field').append(el('label','check',field,el('span','',label)));
+  return field;
+}
+function confirmOp(op,x) {
+  if (pending || stale || !data || $('modal').open) return;
+  const payout = op === 'paid' || op === 'return';
+  const admin = payout || op === 'verify' || op === 'decline';
+  if ((admin && !isAdmin()) || (op === 'renew' && !canSubmit()) || (op === 'withdraw' && !canWithdraw())) return;
+  const title = {verify:'Подтвердить просмотры',decline:'Отклонить ролик',paid:'Отметить выплату',
+    return:'Вернуть на баланс',renew:'Перепроверить ролик',withdraw:'Заявка на вывод'}[op];
+  if (!title) return;
+  $('title').textContent = title + (x ? ' №' + x.id : '');
+  $('caution').textContent = '';
+  $('field').replaceChildren();
+  $('apply').textContent = {return:'Вернуть',decline:'Отклонить',renew:'Запросить',withdraw:'Отправить'}[op] || 'Подтвердить';
+  dialogAction = {op};
+  if (op === 'withdraw') {
+    // The revision changes even when a returned payout restores the same balance.
+    Object.assign(dialogAction,{amount:data.available,version:data.total,cash_revision:data.cash_revision});
+    $('desc').textContent = 'На время проверки зарезервируем всю доступную сумму — ' + money(data.available) +
+      '. Способ перевода согласует администратор.';
+  } else {
+    dialogAction.id = x.id;
+    if (payout) dialogAction.amount = x.amount;
+    else dialogAction.revision = x.revision;
+  }
+  if (op === 'decline' || op === 'return') {
+    $('desc').textContent = payout ? 'Вернём ' + money(x.amount) + ' автору с ID ' + x.owner + '. Убедись, что деньги не переводились.' :
+      'Автор увидит причину в разделе «Ролики».';
+    input('Причина','reason','text',{minLength:3,maxLength:200,placeholder:'От 3 до 200 символов'});
+  } else if (op === 'verify') {
+    $('desc').textContent = 'Введи общий счётчик публикации. При прошлой проверке было ' + num(x.views) + '.';
+    const count = input('Все просмотры','count','number',{min:Math.max(1,x.views),max:100000000000,step:1,inputMode:'numeric'});
+    const estimate = el('p','note');
+    $('field').append(estimate);
+    const partial = check('partial','Понимаю, что просмотры сверх остатка не будут оплачены и на следующей неделе.');
+    partial.parentNode.hidden = partial.disabled = true;
+    count.oninput = () => {
+      const delta = count.valueAsNumber - x.views;
+      const ok = count.validity.valid;
+      const eligible = Math.min(delta,data.remaining);
+      const excess = delta - eligible;
+      const capped = ok && eligible > 0 && excess > 0;
+      partial.parentNode.hidden = partial.disabled = !capped;
+      partial.checked = false;
+      estimate.textContent = ok ? 'Прирост ' + num(delta) + ' · К оплате ' + num(eligible) + ' · Сверх фонда ' + num(excess) + '.' : '';
+      $('caution').textContent = ok && delta && !eligible ? hints.budget : '';
+      $('apply').disabled = !!$('caution').textContent;
+    };
+  } else if (op === 'paid') {
+    $('desc').textContent = 'Получатель с ID ' + x.owner + ' · ' + money(x.amount) + '. Кнопка только меняет статус заявки. Перевод выполняется вручную.';
+    check('sent','Я уже перевёл указанную сумму этому получателю');
+  } else if (op === 'renew') {
+    $('desc').textContent = 'Учтём прирост сверх ' + num(x.views) + ' просмотров в пределах фонда на момент проверки. Используем одну из 15 заявок за сутки.';
+  }
+  $('apply').disabled = false;
+  $('modal').showModal();
+  ($('count') || $('reason') || $('cancel')).focus();
+}
+$('cancel').onclick = () => $('modal').close();
+$('modal').onclose = () => {
+  if ($('modal').open) return;
+  dialogAction = null;
+  $('field').replaceChildren();
+  $('desc').textContent = '';
+  $('title').textContent = '';
+};
+$('action').onsubmit = e => {
+  e.preventDefault();
+  if (!dialogAction || !data || stale || pending || !$('modal').open || $('apply').disabled) return;
+  const payload = {...dialogAction};
+  if ($('reason')) {
+    payload.note = $('reason').value.trim().replace(/\s+/gu,' ');
+    if (payload.note.length < 3) {
+      $('caution').textContent = hints.note;
+      return $('reason').focus();
+    }
+  }
+  if ($('count')) payload.views = $('count').valueAsNumber;
+  if ($('sent')) payload.confirmed = $('sent').checked;
+  $('modal').close();
+  send(payload);
+};
+$('url').oninput = $('banner').onchange = () => {
+  $('agree').checked = false;
+  $('submitProblem').textContent = '';
+};
+$('clipForm').onsubmit = e => {
+  e.preventDefault();
+  if (!canSubmit() || pending) return;
+  const url = $('url').value.trim();
+  if (!publicVideo(url)) {
+    $('submitProblem').textContent = hints.url;
+    return $('url').focus();
+  }
+  $('submitProblem').textContent = '';
+  send({op:'submit',terms:2,rules:$('agree').checked,url,banner:Number($('banner').value)});
+};
+
+async function request(payload, query = '') {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(),16000);
+  try {
+    const response = await fetch('/api/partners' + query,{
+      method:payload ? 'POST' : 'GET',
+      headers:{'X-Init':token,'Content-Type':'application/json'},
+      body:payload ? JSON.stringify(payload) : undefined,
+      cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal
+    });
+    if (response.status === 401) throw Error('unauthorized');
+    if (response.status === 403) throw Error('forbidden');
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error || 'offline');
+    if (!Array.isArray(result?.clips) || !Array.isArray(result?.cash) || !result.stats || !Number.isInteger(result.cash_revision)) {
+      throw Error('offline');
+    }
+    return result;
+  } finally { clearTimeout(timeout); }
+}
+function clearAdmin() {
+  $('statistics').open = false;
+  $('lookup').value = '';
+  for (const id of ['authors','payouts','pending','adminFund']) $(id).replaceChildren();
+}
+function clearPrivateData() {
+  if ($('modal').open) $('modal').close();
+  data = null;
+  token = '';
+  stale = false;
+  try { sessionStorage.removeItem('daruv-init'); } catch {}
+  clearAdmin();
+  $('clipForm').reset();
+  $('odd').textContent = '';
+  $('personal').hidden = true;
+  $('personal').dataset.copy = '';
+  for (const id of ['videos','payments','personalUrl','cashAction','clipAction','submitAction','submitProblem',
+      'statsLabel','mine','free','held','paid','total','totalViews','slots','quota','goal','fund','submitFund','balance']) {
+    $(id).replaceChildren();
+  }
+  $('meter').hidden = $('traffic').hidden = $('wallet').hidden = $('clipStats').hidden = true;
+  $('progress').firstElementChild.style.width = '0%';
+  $('progress').setAttribute('aria-valuenow','0');
+  beforeRules = beforeSubmit = 'overview';
+  positions.overview = 0;
+  if (section !== 'overview') page('overview');
+}
+function accept(snapshot, more = '') {
+  if (more && data && data.url === snapshot.url) {
+    const cursor = more + '_before';
+    const seen = new Set(data[more].map(row => row.id));
+    const older = snapshot[more].filter(row => !seen.has(row.id));
+    // Keep all previously loaded pages and use the API's opaque position per list.
+    snapshot[more] = data[more].concat(older);
+    if (!older.length || snapshot[cursor] >= data[cursor]) snapshot[cursor] = null;
+    const other = more === 'clips' ? 'cash' : 'clips';
+    const cutoff = snapshot[other + '_before'];
+    if (cutoff && data[other].some(row => row.id === cutoff)) {
+      // Keep the older tail, but always use fresh statuses for the latest rows.
+      snapshot[other] = snapshot[other].concat(data[other].filter(row => row.id < cutoff));
+      snapshot[other + '_before'] = data[other + '_before'];
+    }
+  }
+  data = snapshot;
+  receivedAt = performance.now();
+  stale = false;
+  alertUser();
+  if (!isAdmin()) {
+    clearAdmin();
+    if (section === 'admin') page('overview');
+  }
+}
+function onFailure(error, op = '') {
+  const key = error.message;
+  const expired = ['unauthorized','access_required','forbidden'].includes(key);
+  const fieldIssue = ['url','duplicate','rules','banner'].includes(key);
+  const message = op && !fieldIssue && !['views','note','wait','limit','terms','budget','stale','balance'].includes(key) && !expired
+    ? hints.uncertain : Object.prototype.hasOwnProperty.call(hints,key) ? hints[key] : hints.offline;
+  if (expired) clearPrivateData();
+  else if (!fieldIssue && !['views','note'].includes(key)) stale = true;
+  if (op === 'submit' && fieldIssue) $('submitProblem').textContent = message;
+  if (stale && op === 'submit' && section === 'submit') {
+    // A network error after the server committed must never auto-retry.
+    positions.clips = 0;
+    $('agree').checked = false;
+    page('clips');
+  }
+  if (expired || stale) alertUser(message);
+  notify(message);
+}
+async function load(manual = false, more = '') {
+  if (!token || pending || $('modal').open) return;
+  const cursor = more ? data?.[more + '_before'] : null;
+  if (more && !Number.isSafeInteger(cursor)) return;
+  pending = more ? 'more' : 'load';
+  markBusy();
+  if (!data) render();
+  try {
+    const query = more ? '?' + more + '_before=' + encodeURIComponent(cursor) : '';
+    accept(await request(null,query),more);
+    if (manual) notify('Данные обновлены');
+  } catch (error) { onFailure(error); }
+  finally { pending = ''; render(); }
+}
+async function send(payload) {
+  if (pending || !token || !data || stale) return;
+  pending = payload.op;
+  markBusy();
+  try {
+    accept(await request(payload));
+    if (payload.op === 'submit') {
+      $('clipForm').reset();
+      positions.clips = positions.submit = 0;
+      if (beforeRules === 'submit') beforeRules = 'clips';
+      if (section === 'submit') page('clips');
+    }
+    notify(({submit:'Ролик отправлен на проверку',withdraw:'Заявка на вывод принята',
+      renew:'Ролик отправлен на перепроверку',paid:'Выплата отмечена',return:'Сумма возвращена на баланс',
+      decline:'Ролик отклонён',verify:'Просмотры подтверждены'})[payload.op]);
+    try { tg?.HapticFeedback?.notificationOccurred('success'); } catch {}
+  } catch (error) { onFailure(error,payload.op); }
+  finally { pending = ''; render(); }
+}
+document.addEventListener('visibilitychange',() => {
+  document.documentElement.classList.toggle('paused',document.hidden);
+  if (!document.hidden && data && !pending && !stale && !$('modal').open &&
+      !['rules','submit'].includes(section) && performance.now() - receivedAt > 60000) load();
+});
+window.addEventListener('pageshow',event => {
+  if (event.persisted && token && !pending) load();
+});
+if (!isLite) {
+  $('hero').addEventListener('pointermove', event => {
+    const r = $('hero').getBoundingClientRect();
+    $('hero').style.setProperty('--lx',100 * (event.clientX - r.left) / r.width + '%');
+    $('hero').style.setProperty('--ly',100 * (event.clientY - r.top) / r.height + '%');
+  },{passive:true});
+}
+document.addEventListener('DOMContentLoaded', () => {
+  tg = window.Telegram?.WebApp;
+  token = tg?.initData || '';
+  try {
+    token = token || sessionStorage.getItem('daruv-init') || '';
+    sessionStorage.removeItem('daruv-init');
+  } catch {}
+  try { tg?.ready(); tg?.expand(); } catch {}
+  try { tg?.BackButton.show(); tg?.BackButton.onClick(back); } catch {}
+  const query = new URLSearchParams(location.search);
+  page(query.has('rules') ? 'rules' : 'overview');
+  if (query.has('banners') && section === 'overview') {
+    $('banners').open = true;
+    $('banners').scrollIntoView({block:'center'});
+  }
+  if (token) load();
+},{once:true});
+</script>
+</body>
+</html>

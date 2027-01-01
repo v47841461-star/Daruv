@@ -1,0 +1,25 @@
+services:
+  daruv:
+    build: .
+    env_file: ${DARUV_ENV_FILE:-.env}
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DARUV_DATA_DIR: /app/data
+      DARUV_AUTO_INSTALL: "0"
+    volumes:
+      - daruv-data:/app/data
+    ports:
+      - "127.0.0.1:${DARUV_LOCAL_PORT:-3000}:3000"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=3072m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 35s
+
+volumes:
+  daruv-data:

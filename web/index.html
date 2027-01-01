@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#fff4fa"><meta name="referrer" content="no-referrer"><title>Daruv</title><script>/*__THEME_JS__*/</script><script defer src="https://telegram.org/js/telegram-web-app.js"></script><style>/*__APP_CSS__*/</style></head>
+<body>
+<svg class="lens-defs" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg"><defs>
+  <filter id="soft-lens" filterUnits="userSpaceOnUse" x="0" y="0" color-interpolation-filters="sRGB">
+    <feImage result="map" preserveAspectRatio="none" x="0" y="0"></feImage>
+    <feDisplacementMap in="SourceGraphic" in2="map" xChannelSelector="R" yChannelSelector="G" scale="18"></feDisplacementMap>
+  </filter>
+</defs></svg>
+<audio id="bgm" loop preload="none"></audio>
+<main class="shell" id="shell">
+  <section id="p-home" aria-labelledby="home-title">
+    <header class="home-brand">
+      <button type="button" class="home-mark" id="home-mark" aria-label="Логотип Daruv"><img alt="" src="data:image/webp;base64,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" width="42" height="42"></button>
+      <h1 id="home-title">Daruv</h1><button class="guide-info" data-guide aria-label="Как пользоваться" data-icon="info"></button>
+      <button class="mus hidden" id="mus" aria-label="Включить музыку" aria-pressed="false" data-icon="music"></button>
+      <button class="premium" data-pay="1" aria-haspopup="dialog" aria-label="Тарифы Daruv Plus"><span><span data-icon="shine"></span><b id="premium-status">Plus</b></span></button>
+    </header>
+    <div id="offline-banner" hidden role="status"></div>
+    <div class="home-layout">
+      <div class="launch">
+        <section class="hero" aria-label="Знакомство с Дарувом">
+          <button class="space" type="button" aria-label="Дать Даруву пять" id="wave">
+            <span class="orbit"></span><span class="mascot"></span>
+            <span class="shine s1"></span><span class="shine s2"></span><span class="shine s3"></span>
+          </button>
+          <div class="hello">
+            <h2 id="hello-title">Привет!<br>Я Дарув</h2>
+            <p id="hello-sub">Как ответишь на<br>«Ты&nbsp;где?»</p>
+            <button class="hero-action" data-tour aria-haspopup="dialog">Попробовать <span data-icon="next"></span></button>
+          </div>
+        </section>
+        <button class="guide-link" data-guide>
+          <span class="mini-symbol" data-icon="bolt"></span>
+          <span id="guide-caption">Подключить к чатам</span>
+          <span data-icon="next"></span>
+        </button>
+        <div class="shortcuts" aria-label="Быстрые действия">
+          <button class="tile" id="open-reply" type="button" aria-haspopup="dialog">
+            <img class="object" src="__ART_bubble__" alt=""><b>Автоответ</b><small id="reply-state">Настроить</small>
+          </button>
+          <button class="tile" type="button" data-style-open>
+            <img class="object" src="__ART_wand__" alt=""><b>Стиль</b><small id="style-tile">Для чата</small>
+          </button>
+          <button class="tile" type="button" data-invite>
+            <img class="object" src="__ART_gift__" alt=""><b>Друзья</b><small>+1 день Plus</small>
+          </button>
+        </div>
+      </div>
+      <div class="home-right">
+        <section class="home-group" id="pinned" hidden>
+          <div class="group-title"><h2>Избранное</h2><button data-manage>Изменить</button></div>
+          <div id="pins" class="glass tool-stack"></div>
+        </section>
+        <section class="home-group">
+          <div class="group-title"><h2>Под рукой</h2><button data-goto="commands">Все команды <span data-icon="next"></span></button></div>
+          <div id="suggestions" class="glass tool-stack">
+            <button data-lab="pick"><span class="mini-symbol" data-icon="dice"></span><span><b>Случайный выбор</b><small>Пицца или суши? Решит кубик</small></span><span data-icon="next"></span></button>
+            <button data-lab="split"><span class="mini-symbol" data-icon="bill"></span><span><b>Разделить счёт</b><small>Учесть чаевые и округлить доли</small></span><span data-icon="next"></span></button>
+            <button data-lab="layout"><span class="mini-symbol" data-icon="type"></span><span><b>Исправить раскладку</b><small>Ghbdtn! → Привет!</small></span><span data-icon="next"></span></button>
+            <button data-lab="quiz"><span class="mini-symbol" data-icon="brain"></span><span><b>Сыграть в квиз</b><small>Угадай пословицу по эмодзи</small></span><span data-icon="next"></span></button>
+            <button data-lab="hug"><span class="mini-symbol" data-icon="heart"></span><span><b>Обнять с Дарувом</b><small>Анимация с твоей подписью</small></span><span data-icon="next"></span></button>
+            <button data-lab="meet"><span class="mini-symbol" data-icon="clock"></span><span><b>Время встречи</b><small>Сверить часы в разных городах</small></span><span data-icon="next"></span></button>
+          </div>
+        </section>
+        <a id="promo" class="creator" href="/partners"><img class="object" src="__ART_film__" alt=""><span><b>Партнёрка Daruv</b><small>Для авторов видео · 5 ₽ за 1 000 просмотров</small></span><span data-icon="diagonal"></span></a>
+      </div>
+    </div>
+  </section>
+  <section id="p-commands" class="hidden" aria-labelledby="commands-title">
+    <div class="catalog-head">
+      <h1 id="commands-title">Команды</h1>
+      <div id="seg" class="seg" role="group" aria-label="Доступность команд">
+        <span class="ind" aria-hidden="true"></span>
+        <button data-f="base" aria-label="Бесплатные команды" class="on" aria-pressed="true">База</button>
+        <button data-f="plus" aria-label="Команды Daruv Plus" aria-pressed="false"><span data-icon="shine"></span>Plus</button>
+      </div>
+    </div>
+    <div class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+      <label class="sr-only" for="q">Поиск по командам</label>
+      <input id="q" maxlength="128" type="search" placeholder="Команда или задача" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+      <button class="search-clear hidden" id="clear-search" type="button" aria-label="Очистить поиск" data-icon="x"></button>
+    </div>
+    <div id="categories" class="chips" role="group" aria-label="Категории команд"></div>
+    <div class="command-tip"><span id="found" role="status"></span><button data-guide>Куда писать?</button></div>
+    <div id="list"></div>
+
+</section>
+  <section id="p-chats" class="hidden" aria-labelledby="chats-title"><div class="chat-heading"><div><h1 id="chats-title">Чаты</h1><p class="sub">Переписка за последние 60 дней</p></div>
+<button id="reload-list" aria-label="Обновить чаты" data-icon="refresh"></button></div>
+<button class="btn ghost w" id="history-mode" data-goto="me" hidden>Запись на паузе · Настройки</button><div id="chat-filters" hidden><input class="inp" id="chat-search" type="search" placeholder="Имя или @username" aria-label="Поиск по чатам"><button id="deleted-only" class="chip" aria-pressed="false">С удалёнными</button></div><div id="chats"></div></section>
+  <section id="p-me" class="hidden" aria-label="Профиль"><h1>Профиль</h1><div id="me"></div>
+    <section class="appearance" aria-labelledby="appearance-title">
+      <h3 id="appearance-title">Оформление</h3>
+      <div id="appearance" role="group" aria-labelledby="appearance-title">
+        <i aria-hidden="true"></i>
+        <button type="button" data-mode="auto"><span data-icon="autoTheme"></span>Авто</button>
+        <button type="button" data-mode="light"><span data-icon="sun"></span>Светлая</button>
+        <button type="button" data-mode="dark"><span data-icon="moon"></span>Чёрная</button>
+      </div>
+    </section>
+    <section class="profile-tools" aria-label="Настройки"><button class="quick-row" id="home-style-open" data-style-open="1"><span class="quick-icon" data-icon="type" aria-hidden="true"></span><span class="quick-text"><b>Стиль сообщения</b><small id="home-style-label">Выбрать стиль </small></span><span class="quick-chevron" data-icon="next" aria-hidden="true"></span></button><button class="quick-row" id="ui-sound" type="button" aria-pressed="false"><span class="quick-icon" data-icon="music" aria-hidden="true"></span><span class="quick-text"><b>Звуки интерфейса</b><small id="ui-sound-label">Выключены</small></span><span class="switch" aria-hidden="true"></span></button>
+<button class="quick-row" id="history-pref" aria-pressed="true" hidden><span class="quick-icon" data-icon="shield"></span><span class="quick-text"><b>Сохранять историю</b><small id="history-caption">В выбранных чатах</small></span><span class="switch" aria-hidden="true"></span></button>
+<button class="quick-row" data-guide><span class="quick-icon" data-icon="info"></span><b class="quick-text">Как подключить Daruv</b><span class="quick-chevron" data-icon="next"></span></button>
+<button class="quick-row" id="install" hidden><span class="quick-icon" data-icon="diagonal"></span><b class="quick-text">Добавить на главный экран</b><span class="quick-chevron" data-icon="next"></span></button>
+<button class="quick-row" data-support><span class="quick-icon" data-icon="support"></span><b class="quick-text">Поддержка и данные</b><span class="quick-chevron" data-icon="next"></span></button>
+</section></section>
+</main>
+<nav class="tabs" id="tabs" aria-label="Основные разделы"><div class="ind" id="ind" aria-hidden="true"></div>
+  <button data-t="home" class="on" aria-current="page"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/></svg>Главная</button>
+  <button data-t="commands"><span data-icon="grid"></span>Команды</button>
+  <button data-t="chats"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>Чаты</button>
+  <button data-t="me"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Профиль</button>
+</nav>
+<section class="view" id="view" aria-hidden="true" aria-label="Переписка"><header class="vh glass"><button class="back" id="back" aria-label="Вернуться к чатам" data-icon="back"></button><button id="peer-open" type="button" aria-haspopup="dialog" aria-label="Профиль собеседника"><span id="vav"></span><span class="peer-header-copy"><b id="vn"></b><span id="vs"></span></span><span class="peer-header-next" data-icon="next" aria-hidden="true"></span></button><button class="round-action" id="show-search" data-icon="search" aria-label="Поиск в переписке" aria-expanded="false" aria-controls="thread-find"></button></header>
+<div id="thread-find" hidden>
+ <input type="search" id="thread-query" class="inp" placeholder="В загруженных" aria-label="Поиск по загруженным сообщениям" autocomplete="off">
+ <span id="thread-hits" role="status"></span>
+ <button class="round-action" id="thread-prev" aria-label="Предыдущее совпадение" data-icon="next" disabled></button>
+ <button class="round-action" id="thread-next" aria-label="Следующее совпадение" data-icon="next" disabled></button>
+</div><div class="msgs" id="msgs" role="log" aria-label="Сообщения"></div></section>
+<section class="view" id="adm" aria-hidden="true" aria-label="Админ-панель"><header class="vh glass"><button class="back" id="aback" aria-label="Вернуться в профиль" data-icon="back"></button><div><b>Админ-панель</b><span>пользователи и подписки</span></div></header><div class="body">
+  <section class="sb glass" id="amusic" style="margin-top:0;margin-bottom:12px"></section><input type="file" class="file" id="mfile" accept="audio/*,.mp3,.m4a,.ogg,.wav">
+  <div class="stats" id="astats"></div>
+  <section class="sb glass" id="storage-card"><div class="sbt"><b><span data-icon="storage" aria-hidden="true"></span>Хранилище</b></div><p class="mut">Загружаю состояние…</p></section>
+  <div id="abackuplist" class="hidden" style="margin-top:12px"></div>
+  <div class="admin-section-title"><span data-icon="users" aria-hidden="true"></span>Пользователи</div><label class="sr-only" for="aq">Поиск пользователя по ID, имени или username</label><input class="inp" id="aq" placeholder="ID, @username или имя" autocomplete="off"><div id="alist"></div>
+</div></section>
+<div id="ov"></div><div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>/*__APP_JS__*/</script></body></html>

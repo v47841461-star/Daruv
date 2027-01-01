@@ -1,0 +1,41 @@
+from base64 import b85decode
+import importlib
+from importlib.abc import MetaPathFinder, SourceLoader
+from importlib.util import spec_from_loader
+from io import BytesIO
+from pathlib import Path
+import sys
+from zipfile import ZipFile
+
+class _EmbeddedModule(SourceLoader):
+    def __init__(self, path, archive):
+        self.path = path
+        self.archive = archive
+
+    def get_filename(self, fullname):
+        return str(self.path)
+
+    def get_data(self, path):
+        try:
+            return self.archive.read(Path(path).name)
+        except KeyError:
+            raise OSError("File not in Daruv package") from None
+
+
+class _DaruvBundle(MetaPathFinder):
+    def __init__(self):
+        self.archive = ZipFile(BytesIO(b85decode(_BUNDLE)))
+        self.module_names = frozenset(_MODULE_NAMES)
+        self.root = Path(__file__).resolve().parent
+
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname not in self.module_names:
+            return None
+        loader = _EmbeddedModule(self.root / (fullname + ".py"), self.archive)
+        return spec_from_loader(fullname, loader)
+
+
+if __name__ == "__main__":
+    sys.modules["miniappdaruv"] = sys.modules[__name__]
+_bundle = _DaruvBundle()
+sys.meta_path.insert(0, _bundle)
