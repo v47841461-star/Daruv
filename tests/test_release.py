@@ -70,6 +70,15 @@ bot.db.upsert_user(1001)
 bot.db.set_connection(1001,'local',True)
 assert bot.db.try_use_trial(1001)
 assert bot.db.get_user(1001)['trial_until'] > 0
+assert bot.CHAT_BUILD == "Чат · компактное меню"
+for uid in (1001, bot.ADMIN_ID):
+    text, kb, photo = bot.build_main_menu(uid)
+    assert photo is None
+    assert [[b.text for b in row] for row in kb.inline_keyboard] == [["Команды", "Меню"]]
+bot.db.upsert_user(1002)
+text, kb, photo = bot.build_onboarding_screen(1002)
+assert photo is None and "Ты где?" in text
+assert [[b.text for b in row] for row in kb.inline_keyboard] == [["Мило ♡", "Смешно"], ["Ещё"]]
 assert bot.STORAGE.db_path.parent == Path(os.environ["DARUV_DATA_DIR"])
 assert server.STORAGE.db_path == bot.STORAGE.db_path
 try:

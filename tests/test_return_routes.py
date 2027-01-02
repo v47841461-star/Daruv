@@ -183,7 +183,11 @@ class ReturnRoutes(unittest.IsolatedAsyncioTestCase):
         await self.app.offer_reminders(self.bot)
         self.assertEqual(self.sent, [])
         self.assertFalse(self.state()["issued"])
-        self.assertIn("40 ★", await self.feed("/start chat"))
+        text = await self.feed("/start chat")
+        self.assertIn("40 ★", text)
+        self.assertIn("/plus", text)
+        self.assertIn("МСК", text)
+        self.assertEqual(set(self.buttons()), {"hello:pick:cute", "hello:pick:funny", "hello:more"})
         self.assertFalse(self.state()["noticed"])
 
     async def test_only_requested_idle_reminder_sent_silently_once(self):
@@ -501,6 +505,10 @@ class ReturnRoutes(unittest.IsolatedAsyncioTestCase):
 
     async def test_upsell_first_touch_uses_real_price_and_includes_free_option(self):
         await self.feed("/start chat")
+        self.assertEqual(set(self.buttons()), {"hello:pick:cute", "hello:pick:funny", "hello:more"})
+        await self.feed(tap="hello:more")
+        self.assertIn("hello:account", self.buttons())
+        await self.feed(tap="hello:account")
         self.assertIn("hello:reminder", self.buttons())
         self.assertFalse(self.state()["notify"])
         self.idle()

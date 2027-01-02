@@ -53,8 +53,10 @@ if not getattr(miniappdaruv, "VERSION", None):
         "Файлы Daruv из разных версий. Обнови bot.py и miniappdaruv.py вместе из одной сборки."
     )
 
+CHAT_BUILD = "Чат · компактное меню"
+
 if __name__ == "__main__":
-    print(f"[Daruv v{miniappdaruv.VERSION}] Загружены bot.py и miniappdaruv.py", flush=True)
+    print(f"[Daruv v{miniappdaruv.VERSION}] Загружены bot.py и miniappdaruv.py · {CHAT_BUILD}", flush=True)
 
 # isort: split
 import daruv_acquisition as acquisition
@@ -2000,48 +2002,73 @@ def _copy(title: str, text: str):
     return styled_btn(title, copy_text=CopyTextButton(text=text))
 
 
+def _start_offer(uid: int) -> str:
+    # Only start the offer window on a screen that actually shows the price.
+    deal = return_offer(uid)
+    if not deal:
+        return ""
+    return (f"\n\n/plus · 30 дней за <b>{deal['price']} ★</b> вместо {deal['base']} ★"
+            f"\nДо {retention.deadline(deal['expires'])}. Без продления.")
+
+
+def _preview_action(action: str, mode: str) -> str:
+    """Keep the original ad on Back, without putting arbitrary start parameters into buttons."""
+    return f"{action}:{mode}" if mode in welcome.AD_LINKS and mode != "chat" else action
+
+
 def _opening(user_id: int, mode: str = "chat") -> tuple[str, InlineKeyboardMarkup]:
     text, options = welcome.intro(mode)
-    text += "\n\n<i>Пример только для тебя. Подключать чаты не нужно.</i>"
-    rows = [[_action(label, "pick:" + key, True) for label, key in options]]
-    if mode in ("chat", "style", "direct", "ref", "partner"):
-        rows.append([_action("Своя фраза", "write"), _action("Автоответ", "pick:auto")])
-    else:
-        rows.append([_action("Попробовать другой ответ", "start")])
-    deal = return_offer(user_id)
-    if user_id != ADMIN_ID and retention.reminder_status(db.conn, user_id, db.get_plan_price("30d")) == "off":
-        rows.append([_action("Все функции", "more"), _action("Напомнить позже", "reminder")])
-    else:
-        rows.append([_action("Что ещё умеет Daruv?", "more")])
-    if deal:
-        text += "\n\n" + offer_text(deal)
-        rows.append([styled_btn(f"Посмотреть Plus за {deal['price']} ★", callback_data="shop")])
+    text += "\n<i>Этот пример видишь только ты.</i>" + _start_offer(user_id)
+    rows = [
+        [_action(label, "pick:" + key, True) for label, key in options],
+        [_action("Ещё", _preview_action("more", mode))],
+    ]
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def _try_more(uid: int) -> tuple[str, InlineKeyboardMarkup]:
+def _try_more(uid: int, mode: str = "chat") -> tuple[str, InlineKeyboardMarkup]:
     user = db.get_user(uid)
     connected = bool(user and user["is_connected"])
-    sub = retention.subscribed(db.conn, uid)
-    text = ("<b>Попробуй здесь</b>\n\n"
-            "Напиши <code>.обнять Я рядом</code> или <code>.layout Ghbdtn!</code>. "
-            "Команды в личке видишь только ты.\n\n"
-            "Для автоответа и оформления исходящих сообщений в переписке выбери нужные чаты в Telegram.")
-    if not connected and user and not (user["trial_used"] or user["stars_spent"] or db.has_plus(uid)):
-        text += "\n\nПосле подключения будут 7 дней Plus. Автосписаний нет."
+    text = "<b>Попробуй в личке</b>"
+    if not connected:
+        text += "\nПодключить свои чаты — /connect"
     rows = [
-        [_action("Стили фраз", "start"), _action("Обнять", "pick:hug")],
-        [_action("История", "pick:history"), _action("Автоответ", "pick:auto")],
-        [_action("Счёт в кафе", "pick:split"), _action("Квиз", "pick:quiz")],
-        *miniapp_row("Открыть Daruv"),
-        [styled_btn("Команды", callback_data="cmds"),
-         styled_btn("В меню" if connected else "Подключить чаты", style="primary",
-                    callback_data="menu" if connected else "guide:connect")],
-        [styled_btn("Профиль",callback_data="profile"),styled_btn("Данные",callback_data="guide:privacy")],
-        [_action("Что мешает начать?", "feedback")],
+        [_action("Своя фраза", "write"), _action("Автоответ", "pick:auto")],
+        [_action("Примеры", _preview_action("examples", mode)), styled_btn("Команды", callback_data="cmds")],
+        [_action("‹ Назад", _preview_action("start", mode)),
+         styled_btn("Меню", callback_data="menu:more") if connected or uid == ADMIN_ID
+         else _action("Мой Daruv", _preview_action("account", mode))],
     ]
-    if sub:
-        rows.append([_action("Отключить напоминание", "off")])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _preview_examples(mode: str) -> tuple[str, InlineKeyboardMarkup]:
+    rows = [
+        [_action("Обнять", "pick:hug"), _action("Квиз", "pick:quiz")],
+        [_action("История", "pick:history"), _action("Счёт в кафе", "pick:split")],
+        [_action("‹ Назад", _preview_action("more", mode)), _action("Стили фраз", "start")],
+    ]
+    return "<b>Примеры</b> · Только для тебя", InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _preview_account(uid: int, mode: str) -> tuple[str, InlineKeyboardMarkup]:
+    user = db.get_user(uid)
+    text = "<b>Мой Daruv</b>"
+    if (user and uid != ADMIN_ID
+            and not (user["is_connected"] or user["trial_used"] or user["stars_spent"] or db.has_plus(uid))):
+        text += f"\n{TRIAL_DAYS} дней Plus после подключения. Без автосписаний."
+    rows = [
+        [styled_btn("Подключить чаты", style="primary", callback_data="guide:connect")],
+        *miniapp_row("Открыть Mini App"),
+        [styled_btn("Профиль", callback_data="profile"), styled_btn("Данные", callback_data="guide:privacy")],
+    ]
+    if uid != ADMIN_ID:
+        status = retention.reminder_status(db.conn, uid, db.get_plan_price(retention.PLAN))
+        if status == "off":
+            rows.append([_action("Напомнить позже", "reminder")])
+        elif status == "on":
+            rows.append([_action("Отключить напоминание", "off")])
+    rows.append([_action("‹ Назад", _preview_action("more", mode))])
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -2050,7 +2077,7 @@ def _next_step(uid: int) -> list:
     connected = bool(user and user["is_connected"])
     return [
         [styled_btn("Настройки чата" if connected else "Как включить в чатах", style="primary",
-                    callback_data="menu" if connected else "guide:connect")],
+                    callback_data="menu:chats" if connected else "guide:connect")],
         [_action("Другие функции", "more"), _action("Пока не готов", "feedback")],
     ]
 
@@ -2101,6 +2128,12 @@ def _offer_settings(uid):
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+def _home_action(uid: int) -> str:
+    """Returning from a public guide must not force a subscription check on a visitor."""
+    user = db.get_user(uid)
+    return "menu" if uid == ADMIN_ID or (user and user["is_connected"]) else "hello:start"
+
+
 def connection_guide(uid: int) -> tuple[str, InlineKeyboardMarkup]:
     tag = f"@{BOT_USERNAME}"
     text = (
@@ -2121,48 +2154,61 @@ def connection_guide(uid: int) -> tuple[str, InlineKeyboardMarkup]:
         [styled_btn("Открыть настройки Telegram", style="primary", url=SETTINGS_URL)],
         [styled_btn("Проверить подключение", style="success", callback_data="check_connection")],
         [styled_btn("Как хранятся данные", callback_data="guide:privacy"), styled_btn("Помощь", callback_data="support:start")],
-        [styled_btn("‹ В меню", callback_data="menu")],
+        [styled_btn("‹ К началу", callback_data=_home_action(uid))],
     ])
 
 
-def build_main_menu(user_id: int) -> tuple[str, InlineKeyboardMarkup, str | None]:
+def build_main_menu(user_id: int) -> tuple[str, InlineKeyboardMarkup, None]:
     user = db.get_user(user_id)
     demo = user_id == ADMIN_ID and is_tiktok_demo_stats()
-    preset = get_tiktok_preset()
-    plus_str = format_plus_status(user) if user else "○ Не активен"
-    conn_str = "✓ Подключён" if (demo or (user and user["is_connected"])) else "○ Не подключён"
-    del_count = preset["deleted"] if demo else db.count_deleted_for_owner(user_id)
-    balance = preset["balance"] if demo else (user["balance"] if user else 0)
-
+    status = "Чаты подключены" if demo or (user and user["is_connected"]) else "В личке"
     text = (
-        f"<b>Daruv</b>{' v' + miniappdaruv.VERSION if user_id == ADMIN_ID else ''}  ·  {conn_str}{'  ·  Демо' if demo else ''}\n"
-        f"{plus_str if demo or db.has_plus(user_id) else 'Базовый доступ'}   ·   {balance} ★\n\n"
-        "Напиши <code>.layout Ghbdtn!</code> в подключённом чате. "
-        "Собеседник увидит «Привет!». Можно потренироваться здесь."
-    ) + trial_card(user_id)
-    if deal := return_offer(user_id):
-        text += "\n\n" + offer_text(deal)
-    rows: list[list[InlineKeyboardButton]] = [
-        *miniapp_row("✦ Открыть Daruv"),
-        [styled_btn("Команды", style="primary", callback_data="cmds"),
-         styled_btn("Попробовать", callback_data="demo:layout")],
-        [styled_btn("Автоответчик", callback_data="prefs:reply"),
-         styled_btn("Стиль текста", callback_data="prefs:styles")],
-        [styled_btn("История", callback_data="history:0"),
-         styled_btn(f"Удалённые · {del_count}", callback_data="deleted:0")],
-        [styled_btn("Профиль", callback_data="profile"),
-         styled_btn("✦ Daruv Plus", callback_data="shop")],
-        [styled_btn("Как пользоваться", callback_data="guide:help"),
-         styled_btn("Позвать друга", callback_data="guide:invite")],
-    ]
+        f"<b>Daruv</b> · {status}{' · Демо' if demo else ''}\n"
+        "Попробуй здесь <code>.layout Ghbdtn!</code> → Привет!"
+    ) + trial_card(user_id) + _start_offer(user_id)
+    rows = [[styled_btn("Команды", style="primary", callback_data="cmds"),
+             styled_btn("Меню", callback_data="menu:more")]]
+    return text, InlineKeyboardMarkup(inline_keyboard=rows), None
 
-    hide_admin = is_tiktok_mode() and db.get_bool_setting("tiktok_hide_admin", False)
-    if user_id == ADMIN_ID and not hide_admin:
-        rows.append([styled_btn("◈ Админ меню", callback_data="admin")])
-    rows.extend(partner_buttons())
 
-    photo_id = db.get_screen_photo("menu")
-    return text, InlineKeyboardMarkup(inline_keyboard=rows), photo_id
+def _menu_section(uid: int, section: str) -> tuple[str, InlineKeyboardMarkup, str | None]:
+    """These sections share the same access checks as the main menu."""
+    demo = uid == ADMIN_ID and is_tiktok_demo_stats()
+    photo = None
+    back = styled_btn("‹ Назад", callback_data="menu:more")
+    if section == "menu:chats":
+        deleted = get_tiktok_preset()["deleted"] if demo else db.count_deleted_for_owner(uid)
+        text = "<b>Мои чаты</b>"
+        rows = [
+            [styled_btn("Автоответчик", callback_data="prefs:reply"),
+             styled_btn("Стиль текста", callback_data="prefs:styles")],
+            [styled_btn("История", callback_data="history:0"),
+             styled_btn(f"Удалённые · {deleted}", callback_data="deleted:0")],
+            [back, styled_btn("Настройки", callback_data="prefs:home")],
+        ]
+    elif section == "menu:bonus":
+        user = db.get_user(uid)
+        balance = get_tiktok_preset()["balance"] if demo else user["balance"]
+        text = (f"<b>Plus и бонусы</b>{' · Демо' if demo else ''}\n"
+                f"{format_plus_status(user)} · Баланс {balance} ★")
+        rows = [
+            [styled_btn("Daruv Plus", callback_data="shop"), styled_btn("Позвать друга", callback_data="guide:invite")],
+            *partner_buttons(),
+            [back],
+        ]
+    else:
+        text = "<b>Меню Daruv</b>"
+        photo = db.get_screen_photo("menu")
+        footer = [styled_btn("‹ Назад", callback_data="menu")]
+        if uid == ADMIN_ID and not (is_tiktok_mode() and db.get_bool_setting("tiktok_hide_admin", False)):
+            footer.append(styled_btn("Админка", callback_data="admin"))
+        rows = [
+            *miniapp_row("Открыть Mini App"),
+            [styled_btn("Мои чаты", callback_data="menu:chats"), styled_btn("Профиль", callback_data="profile")],
+            [styled_btn("Plus и бонусы", callback_data="menu:bonus"), styled_btn("Помощь", callback_data="guide:help")],
+            footer,
+        ]
+    return text, InlineKeyboardMarkup(inline_keyboard=rows), photo
 
 
 def build_profile_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, str | None]:
@@ -2213,7 +2259,7 @@ def build_profile_screen(user_id: int) -> tuple[str, InlineKeyboardMarkup, str |
 TOOL_SECTIONS = {"tools": "Расчёты и время", "txt": "Текст", "fun": "Игры и шутки"}
 
 
-def build_commands_hub(query: str = "", *, matches=None) -> tuple[str, InlineKeyboardMarkup]:
+def build_commands_hub(query: str = "", *, matches=None, home: str = "menu") -> tuple[str, InlineKeyboardMarkup]:
     if query.strip():
         rows = matches if matches is not None else daruv_catalog.find(query)
         lines = ["<b>Поиск команд</b>"]
@@ -2244,31 +2290,42 @@ def build_commands_hub(query: str = "", *, matches=None) -> tuple[str, InlineKey
         return "\n\n".join(lines), InlineKeyboardMarkup(inline_keyboard=[
             *actions,
             *miniapp_row("Открыть каталог", "commands"),
-            [styled_btn("Все команды", callback_data="cmds"), styled_btn("В меню", callback_data="menu")],
+            [styled_btn("Все команды", callback_data="cmds"), styled_btn("К началу", callback_data=home)],
         ])
     text = (
-        "<b>Что сделать?</b>\n\n"
-        "Здесь или в подключённом чате напиши команду с точкой. "
-        "Нажми на пример, чтобы скопировать. Поиск по задаче — <code>/commands ужин</code>.\n\n"
-        "<code>.layout Ghbdtn!</code> → Привет!\n"
+        "<b>Команды</b>\nВыбери раздел или найди команду по задаче.\n"
+        "Например, <code>/commands ужин</code>\n\n"
+        "<i>В подключённом чате ответ увидит собеседник.</i>"
+    )
+    rows = [
+        [styled_btn("Расчёты и время", callback_data="tools:tools:0"),
+         styled_btn("Текст", callback_data="tools:txt:0")],
+        [styled_btn("Игры и шутки", callback_data="tools:fun:0"),
+         styled_btn("Чат и эффекты", callback_data="cmds:base")],
+        [styled_btn("‹ К началу", callback_data=home), styled_btn("Ещё", callback_data="cmds:more")],
+    ]
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _more_commands() -> tuple[str, InlineKeyboardMarkup]:
+    text = (
+        "<b>Быстрые действия</b>\n\n"
         "<code>.pick пицца | суши</code> → случайный выбор\n"
-        "<code>.remind 20m проверить пиццу</code> → напомню в личке\n\n"
-        "В подключённом чате результат обычно виден обоим. Управление сообщениями работает только там."
+        "<code>.remind 20m проверить пиццу</code> → напомню в личке"
     )
     rows = [
         *miniapp_row("Поиск по командам", "commands"),
-        [styled_btn("Расчёты и время", callback_data="tools:tools:0"),
-         styled_btn("Текст", callback_data="tools:txt:0")],
-        [styled_btn("Игры и шутки", callback_data="tools:fun:0"), styled_btn("Напоминания", callback_data="reminders:list")],
-        [styled_btn("Разделить счёт в виджете", callback_data="widget:split")],
-        [styled_btn("Чат и эффекты", callback_data="cmds:base"), styled_btn("✦ Plus", callback_data="cmds:plus")],
-        [styled_btn("Подключить чат", callback_data="guide:connect"), styled_btn("‹ В меню", callback_data="menu")],
+        [styled_btn("Разделить счёт", callback_data="widget:split"),
+         styled_btn("Напоминания", callback_data="reminders:list")],
+        [styled_btn("Подключить чат", callback_data="guide:connect"),
+         styled_btn("Команды Plus", callback_data="cmds:plus")],
     ]
     if GUEST_ACTIVE:
         text += f"\n\n<b>Разовый вызов</b> · отправь <code>@{BOT_USERNAME} .split 1500 4</code> в чате с поддержкой гостевого режима. Daruv ответит один раз без доступа к истории."
     if INLINE_ACTIVE:
         text += f"\n\nМожно без подключения. Введи <code>@{BOT_USERNAME} .quiz</code> в любом чате и выбери ответ."
-        rows.insert(1, [styled_btn("Попробовать в другом чате", switch_inline_query_chosen_chat=daruv_inline.choose_chat(".quiz"))])
+        rows.append([styled_btn("Попробовать в другом чате", switch_inline_query_chosen_chat=daruv_inline.choose_chat(".quiz"))])
+    rows.append([styled_btn("‹ Назад", callback_data="cmds")])
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -2522,8 +2579,11 @@ async def require_onboarding(handler, event, data):
     if not ok:
         if callback:
             await callback.answer()
-        if callback and (event.data or "").startswith(("shop", "plan:", "pay:")):
+        if ((callback and (event.data or "").startswith(("shop", "plan:", "pay:")))
+                or getattr(data.get("command"), "command", None) == "plus"):
             entry = "shop"
+        elif callback and callback.data == "profile":
+            entry = "profile"
         elif not callback and (event.text or "").lstrip().startswith("."):
             # Never keep the original message or its arguments between updates.
             entry = "retry"
@@ -2556,7 +2616,7 @@ router.message.middleware(require_onboarding)
 async def cmd_version(message: Message) -> None:
     """Identify the running bot without requesting access or enrolling the caller."""
     rows = miniapp_row("Сверить версию Mini App", "me")
-    text = f"<b>Daruv v{miniappdaruv.VERSION}</b>\n\nНовый диалог можно открыть через /demo."
+    text = f"<b>Daruv v{miniappdaruv.VERSION}</b>\n{CHAT_BUILD}\n\nПопробовать диалог — /demo."
     if rows:
         text += "\nВнизу профиля Mini App должен стоять тот же номер."
     await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None)
@@ -2997,7 +3057,7 @@ async def setup_telegram(bot: Bot, me) -> None:
 PRIVATE_COMMANDS = daruv_catalog.PRIVATE_COMMANDS
 
 
-def demo_screen(name: str) -> tuple[str, InlineKeyboardMarkup]:
+def demo_screen(name: str, *, home: str = "menu") -> tuple[str, InlineKeyboardMarkup]:
     examples = {
         "split": ("🍕 Ужин с друзьями", ".split 1500 4 10",
                   "Счёт 1 500, вас четверо, чаевые 10%.",
@@ -3014,12 +3074,12 @@ def demo_screen(name: str) -> tuple[str, InlineKeyboardMarkup]:
     }
     title, code, hint, result = examples.get(name, examples["split"])
     text = (f"<b>{title}</b>\n\n{hint}\n\n<code>{code}</code>\n"
-            f"<blockquote>{result}</blockquote>\n\nПример видишь только ты. Измени его и отправь сюда после /start.")
+            f"<blockquote>{result}</blockquote>\n\nЭтот пример видишь только ты. Измени его и отправь сюда после /start.")
     next_name = {"split":"debt","debt":"layout","layout":"quiz","quiz":"split"}.get(name, "split")
     rows = [
         [styled_btn("Скопировать пример", style="primary", copy_text=CopyTextButton(text=code))],
         [styled_btn("Следующий пример ›", callback_data="demo:"+next_name)],
-        [styled_btn("К командам", callback_data="cmds"), styled_btn("‹ В меню", callback_data="menu")],
+        [styled_btn("К командам", callback_data="cmds"), styled_btn("‹ К началу", callback_data=home)],
     ]
     if name == "split":
         rows.insert(0, [styled_btn("Посчитать свой счёт", style="success", callback_data="widget:split")])
@@ -3058,7 +3118,7 @@ async def send_split_widget(bot: Bot, uid: int) -> None:
             return
         except TelegramBadRequest:
             pass
-    text, kb = demo_screen("split")
+    text, kb = demo_screen("split", home=_home_action(uid))
     await bot.send_message(uid, text, reply_markup=InlineKeyboardMarkup(inline_keyboard=kb.inline_keyboard[1:]))
 
 
@@ -3125,7 +3185,7 @@ def guide_screen(uid: int, key: str) -> tuple[str, InlineKeyboardMarkup]:
             [styled_btn("Подключение", callback_data="guide:connect"), styled_btn("Поддержка", callback_data="support:start")],
             [styled_btn("Данные и доступ", callback_data="guide:privacy")],
         ]
-    rows.append([styled_btn("‹ В меню", callback_data="menu")])
+    rows.append([styled_btn("‹ К началу", callback_data=_home_action(uid))])
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -3212,8 +3272,12 @@ async def first_conversation(callback: CallbackQuery, bot: Bot, state: FSMContex
     elif action=="write":
         acquisition.mark(db.conn,uid,"reply")
         text, kb = DRAFT_PROMPT, _draft_choices()
-    elif action=="more":
-        text,kb = _try_more(uid)
+    elif action == "more":
+        text, kb = _try_more(uid, key)
+    elif action == "examples":
+        text, kb = _preview_examples(key)
+    elif action == "account":
+        text, kb = _preview_account(uid, key)
     elif action=="feedback":
         text = "<b>Что мешает начать?</b>\n\nМожно пропустить. Если выберешь причину, она попадёт в общую статистику."
         rows = [[_action(label, "reason:"+name)] for name,(label,_) in welcome.FEEDBACK.items()]
@@ -3241,7 +3305,7 @@ async def first_conversation(callback: CallbackQuery, bot: Bot, state: FSMContex
         else:
             text,kb = _offer_settings(uid)
     else:
-        text,kb = _opening(uid)
+        text, kb = _opening(uid, key if action == "start" and key in welcome.AD_LINKS else "chat")
     changed = await render_screen(bot,uid,text,kb,callback=callback)
     if changed is False:
         return
@@ -3265,7 +3329,7 @@ async def quick_action(message: Message, command: CommandObject, bot: Bot, state
     if key == "demo":
         text, kb = _opening(u.id)
     elif key == "commands":
-        text, kb = build_commands_hub(command.args or "")
+        text, kb = build_commands_hub(command.args or "", home=_home_action(u.id))
     elif key == "plus":
         await continue_onboarding(bot, u.id, "shop")
         return
@@ -3289,7 +3353,7 @@ async def quick_callback(callback: CallbackQuery, bot: Bot, state: FSMContext) -
     kind, key, *tail = callback.data.split(":")
     if kind == "demo":
         prefs.record(db.conn, uid, "demo")
-        text, kb = demo_screen(key)
+        text, kb = demo_screen(key, home=_home_action(uid))
     elif kind == "tools" and key in TOOL_SECTIONS and tail and tail[0].isdigit():
         text, kb = tools_page(key, int(tail[0]))
     else:
@@ -3448,7 +3512,7 @@ async def continue_onboarding(
         kb = InlineKeyboardMarkup(inline_keyboard=[
             *miniapp_row("Попробовать в приложении", "lab_" + tool),
             [styled_btn("Скопировать пример", copy_text=CopyTextButton(text=examples[0]))],
-            [styled_btn("Все команды", callback_data="cmds"), styled_btn("В меню", callback_data="menu")],
+            [styled_btn("Все команды", callback_data="cmds"), styled_btn("К началу", callback_data=_home_action(user_id))],
         ])
         prefs.record(db.conn, user_id, "opened_share")
         await render_screen(bot, user_id, text, kb, callback=callback)
@@ -3493,8 +3557,10 @@ async def continue_onboarding(
     if entry in {"connect", "invite"}:
         text, kb = guide_screen(user_id, entry)
         photo_id = None
+    elif entry == "profile":
+        text, kb, photo_id = build_profile_screen(user_id)
     elif entry in {"commands", "inline", "retry"}:
-        text, kb = build_commands_hub()
+        text, kb = build_commands_hub(home=_home_action(user_id))
         if entry == "retry":
             text = "<b>Доступ открыт!</b> Отправь свою команду ещё раз. Я не сохранял текст.\n\n" + text
         photo_id = None
@@ -3512,7 +3578,7 @@ async def continue_onboarding(
     )
     if entry == "connect":
         acquisition.mark(db.conn, user_id, "guide")
-    elif entry not in {"invite", "commands", "inline", "retry"} and not user_row["is_connected"]:
+    elif entry not in {"invite", "profile", "commands", "inline", "retry"} and not user_row["is_connected"]:
         acquisition.mark(db.conn, user_id, "shown")
 
 
@@ -3552,7 +3618,7 @@ async def cb_check_connection(callback: CallbackQuery, bot: Bot) -> None:
         )
 
 
-@router.callback_query(F.data == "menu")
+@router.callback_query(F.data.in_({"menu", "menu:more", "menu:chats", "menu:bonus"}))
 async def cb_main_menu(callback: CallbackQuery, bot: Bot, state: FSMContext) -> None:
     await state.clear()
     u = callback.from_user
@@ -3570,8 +3636,10 @@ async def cb_main_menu(callback: CallbackQuery, bot: Bot, state: FSMContext) -> 
     user_row = db.upsert_user(u.id, u.username, u.full_name)
     if not user_row["is_connected"] and u.id != ADMIN_ID:
         text, kb, photo_id = build_onboarding_screen(u.id)
-    else:
+    elif callback.data == "menu":
         text, kb, photo_id = build_main_menu(u.id)
+    else:
+        text, kb, photo_id = _menu_section(u.id, callback.data)
 
     await render_screen(bot, u.id, text, kb, photo_id=photo_id, callback=callback)
     if not user_row["is_connected"]:
@@ -3938,9 +4006,13 @@ async def on_admin_support_reply_send(message: Message, bot: Bot, state: FSMCont
 # 3. РАЗДЕЛ «КОМАНДЫ» (ОБЫЧНЫЕ + PLUS)
 # ----------------------------------------------------------------------------
 
-@router.callback_query(F.data == "cmds")
-async def cb_cmds_hub(callback: CallbackQuery, bot: Bot) -> None:
-    text, kb = build_commands_hub()
+@router.callback_query(F.data.in_({"cmds", "cmds:more"}))
+async def cb_cmds_hub(callback: CallbackQuery, bot: Bot, state: FSMContext) -> None:
+    await state.clear()
+    if callback.data == "cmds:more":
+        text, kb = _more_commands()
+    else:
+        text, kb = build_commands_hub(home=_home_action(callback.from_user.id))
     await render_screen(
         bot,
         callback.from_user.id,
@@ -7379,7 +7451,7 @@ async def private_hint(message: Message, bot: Bot) -> None:
                 "Подключи Daruv к нужному чату и напиши команду там.")
         rows.append([styled_btn("Как подключить", callback_data="guide:connect")])
     elif kind == "search" and (matches := daruv_catalog.find(raw)):
-        text, keyboard = build_commands_hub(raw, matches=matches)
+        text, keyboard = build_commands_hub(raw, matches=matches, home=_home_action(user.id))
         await message.answer(text, reply_markup=keyboard)
         return
     elif raw.startswith("."):

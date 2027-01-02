@@ -135,6 +135,7 @@ class WelcomeRoutes(unittest.IsolatedAsyncioTestCase):
         self.private_only()
         self.assertEqual(self.methods(), ["sendMessage"])
         self.assertIn(f"Daruv v{version}", text)
+        self.assertIn("Чат · компактное меню", text)
         buttons = self.buttons()
         public = text + "".join(b.model_dump_json() for b in buttons)
         for value in (self.user(NEW)["first_name"], "OFFLINE-SECRET", CHANNEL,
@@ -178,7 +179,12 @@ class WelcomeRoutes(unittest.IsolatedAsyncioTestCase):
         self.private_only(ADMIN)
         self.assertIn(welcome.INCOMING, text)
         self.assertIn(welcome.DRAFT, text)
-        self.assertTrue({"hello:pick:cute", "hello:pick:funny", "hello:write"} <= set(self.actions()))
+        self.assertEqual(self.actions(), ["hello:pick:cute", "hello:pick:funny", "hello:more"])
+        self.assertEqual(len(self.buttons()), 3)
+        await self.tap("hello:more", ADMIN)
+        self.assertIn("hello:write", self.actions())
+        self.assertIn("menu:more", self.actions())
+        self.assertNotIn("hello:reminder", self.actions())
         self.assertIsNone(self.acquisition(ADMIN))
         self.assertFalse(retention.subscribed(self.conn, ADMIN))
         self.assertFalse(self.db.get_user(ADMIN)["trial_used"])
@@ -189,8 +195,13 @@ class WelcomeRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertIn(welcome.INCOMING, first)
         self.assertIn(welcome.DRAFT, first)
         self.assertNotIn("Подпишись", first)
-        self.assertTrue({"hello:pick:cute", "hello:pick:funny", "hello:write",
-                         "hello:pick:auto", "hello:more"} <= set(self.actions()))
+        self.assertEqual(self.actions(), ["hello:pick:cute", "hello:pick:funny", "hello:more"])
+        self.assertEqual([b.text for b in self.buttons()], ["Мило ♡", "Смешно", "Ещё"])
+        self.private_only()
+        await self.tap("hello:more")
+        self.assertTrue({"hello:write", "hello:pick:auto", "hello:start"} <= set(self.actions()))
+        self.private_only()
+        self.assertIn(welcome.INCOMING, await self.tap("hello:start"))
         self.private_only()
         self.assertEqual(self.acquisition()["source"], "chat")
         self.assertEqual(self.acquisition()["shown"], 1)
@@ -220,6 +231,177 @@ class WelcomeRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.db.get_user(NEW)["is_connected"])
         for table in ("chat_log", "daruv_auto_pending", "daruv_auto_mode"):
             self.assertEqual(self.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0)
+
+    async def test_more_and_back_keep_each_ad_private_before_subscription(self):
+        self.require_channel()
+        with patch.object(self.app, "MINIAPP_URL", "https://app.example.org/"):
+            for i, mode in enumerate(welcome.AD_LINKS):
+                uid = 1710 + i
+                with self.subTest(mode=mode):
+                    await self.say("/start " + mode, uid)
+                    initial = self.actions()
+                    intro = welcome.intro(mode)[0]
+                    self.assertLessEqual(len(self.buttons()), 3)
+                    self.assertEqual(self.buttons()[-1].text, "Ещё")
+                    self.private_only(uid)
+                    await self.tap(initial[-1], uid)
+                    self.private_only(uid)
+                    self.assertIn("cmds", self.actions())
+                    back = next(b.callback_data for b in self.buttons() if "Назад" in b.text)
+                    for section, required in [
+                        ("hello:examples", {"hello:pick:quiz", "hello:pick:hug", "hello:pick:split", "hello:pick:history"}),
+                        ("hello:account", {"guide:connect", "profile", "guide:privacy", "hello:reminder"}),
+                    ]:
+                        await self.tap(next(data for data in self.actions() if data.startswith(section)), uid)
+                        self.private_only(uid)
+                        self.assertTrue(required <= set(self.actions()))
+                        self.assertLessEqual(len(self.buttons()), 6)
+                        self.assertIn(initial[-1], self.actions())
+                        await self.tap(initial[-1], uid)
+                    self.assertIn(intro, await self.tap(back, uid))
+                    self.private_only(uid)
+                    self.assertEqual(self.actions(), initial)
+                    self.assertFalse(self.app.has_onboarding_access(uid))
+                    self.assertFalse(retention.subscribed(self.conn, uid))
+                    self.assertEqual(self.acquisition(uid)["reply"], 0)
+
+    async def test_compact_home_for_owner_and_connected_account(self):
+        self.db.upsert_user(NEW)
+        self.db.set_connection(NEW, "compact-connection", True)
+        for uid in (NEW, ADMIN):
+            for url in ("", "https://app.example.org/"):
+                with self.subTest(uid=uid, url=url), patch.object(self.app, "MINIAPP_URL", url):
+                    text = await self.say("/start", uid)
+                    self.assertIn("Daruv", text)
+                    self.assertNotIn("Баланс", text)
+                    self.assertNotIn("sendPhoto", self.methods())
+                    self.assertEqual(self.methods().count("sendMessage"), 1)
+                    self.assertEqual([b.text for b in self.buttons()], ["Команды", "Меню"])
+                    self.assertEqual(self.actions(), ["cmds", "menu:more"])
+                    if uid == NEW:
+                        self.assertIn("Пробный Plus", text)
+                        self.assertIn("Списаний не будет", text)
+                    await self.tap("menu:more", uid)
+                    self.assertTrue({"menu:chats", "menu:bonus", "profile", "guide:help", "menu"} <= set(self.actions()))
+                    self.assertEqual("admin" in self.actions(), uid == ADMIN)
+                    self.assertEqual(sum(b.web_app is not None for b in self.buttons()), int(bool(url)))
+                    await self.tap("menu:chats", uid)
+                    self.assertEqual(set(self.actions()), {"prefs:styles", "prefs:reply", "history:0",
+                                                          "deleted:0", "prefs:home", "menu:more"})
+                    await self.tap("menu:more", uid)
+                    await self.tap("menu:bonus", uid)
+                    self.assertTrue({"shop", "guide:invite", "menu:more"} <= set(self.actions()))
+                    self.assertEqual(sum(b.web_app is not None for b in self.buttons()), 2 if url else 0)
+                    await self.tap("menu:more", uid)
+                    await self.tap("menu", uid)
+                    self.assertEqual([b.text for b in self.buttons()], ["Команды", "Меню"])
+                    await self.tap("cmds", uid)
+                    self.assertIn("tools:txt:0", self.actions())
+                    self.assertIn("menu", self.actions())
+
+    async def test_commands_open_in_two_short_pages_and_return_to_free_preview(self):
+        self.require_channel()
+        with (
+            patch.object(self.app, "MINIAPP_URL", "https://app.example.org/"),
+            patch.object(self.app, "INLINE_ACTIVE", True),
+            patch.object(self.app, "GUEST_ACTIVE", True),
+        ):
+            await self.say("/start")
+            await self.tap("hello:more")
+            await self.tap("cmds")
+            self.private_only()
+            overview = {"tools:tools:0", "tools:txt:0", "tools:fun:0", "cmds:base", "cmds:more", "hello:start"}
+            self.assertEqual(set(self.actions()), overview)
+            self.assertEqual(len(self.buttons()), 6)
+            self.assertIn(".split", await self.tap("cmds:more"))
+            self.assertEqual(set(self.actions()), {"widget:split", "reminders:list", "guide:connect", "cmds:plus", "cmds"})
+            self.assertEqual(sum(bool(b.web_app) for b in self.buttons()), 1)
+            self.assertEqual(sum(bool(b.switch_inline_query_chosen_chat) for b in self.buttons()), 1)
+            self.private_only()
+            await self.tap("cmds")
+            self.assertEqual(set(self.actions()), overview)
+            self.assertIn(welcome.INCOMING, await self.tap("hello:start"))
+            self.private_only()
+            for command in ("/commands", "/commands ужин", "/privacy", "/help", "/connect"):
+                with self.subTest(command=command):
+                    await self.say(command)
+                    self.private_only()
+                    self.assertIn("hello:start", self.actions())
+                    self.assertIn(welcome.INCOMING, await self.tap("hello:start"))
+                    self.private_only()
+            self.assertFalse(self.app.has_onboarding_access(NEW))
+
+    async def test_public_examples_return_to_start_and_profile_resumes_after_access(self):
+        self.require_channel()
+        await self.say("/start")
+        await self.say("/help")
+        self.assertIn("demo:layout", self.actions())
+        for example in ("layout", "quiz", "split", "debt"):
+            await self.tap("demo:" + example)
+            self.private_only()
+            self.assertIn("hello:start", self.actions())
+        self.assertIn(welcome.INCOMING, await self.tap("hello:start"))
+        self.private_only()
+        await self.say("/start try_teams")
+        self.assertIn("hello:start", self.actions())
+        await self.tap("hello:start")
+        for action in ("hello:more", "hello:account", "profile"):
+            self.assertIn(action, self.actions())
+            await self.tap(action)
+        self.assertIn("sub:check:profile", self.actions())
+        self.assertNotIn("payment:history", self.actions())
+        self.status = "member"
+        self.assertIn("Профиль", await self.tap("sub:check:profile"))
+        self.assertIn("payment:history", self.actions())
+        self.assertFalse(self.db.get_user(NEW)["trial_used"])
+        self.assertIn(welcome.INCOMING, await self.tap("menu"))
+
+    async def test_compact_offer_link_resumes_at_the_discounted_price_after_the_gate(self):
+        self.require_channel()
+        self.db.set_plan_price("30d", 50)
+        await self.say("/start")
+        with self.conn:
+            self.conn.execute("UPDATE daruv_return_offer SET last_seen=? WHERE user_id=?",
+                              (int(time.time()) - 73 * 3600, NEW))
+        offer = await self.say("/start")
+        self.assertIn("40 ★", offer)
+        self.assertIn("/plus", offer)
+        self.assertEqual(len(self.buttons()), 3)
+        self.private_only()
+        await self.say("/plus")
+        self.assertIn("sub:check:shop", self.actions())
+        self.assertNotIn("plan:30d", self.actions())
+        self.status = "member"
+        await self.tap("sub:check:shop")
+        self.assertIn("40 ★", next(b.text for b in self.buttons() if b.callback_data == "plan:30d"))
+        self.assertFalse(self.db.get_user(NEW)["trial_used"])
+
+    async def test_saved_menu_photo_and_hidden_admin_are_respected_off_the_start_screen(self):
+        self.db.set_setting("menu_photo_id", "legacy-cover")
+        self.db.set_setting("tiktok_mode", "1")
+        self.db.set_setting("tiktok_hide_admin", "1")
+        self.db.set_setting("tiktok_demo_stats", "1")
+        self.assertIn("Демо", await self.say("/start", ADMIN))
+        self.assertEqual(self.methods(), ["sendMessage"])
+        await self.tap("menu:more", ADMIN)
+        self.assertNotIn("admin", self.actions())
+        self.assertEqual([m.photo for m in self.calls if m.__api_method__ == "sendPhoto"], ["legacy-cover"])
+        await self.say("/admin", ADMIN)
+        self.assertIn("visits:all", self.actions())
+
+    async def test_stale_sections_cannot_bypass_disconnection_or_channel_check(self):
+        await self.say("/start")
+        for action in ("menu:more", "menu:chats", "menu:bonus"):
+            self.assertIn(welcome.INCOMING, await self.tap(action))
+            self.assertEqual(self.actions(), ["hello:pick:cute", "hello:pick:funny", "hello:more"])
+        self.db.set_connection(NEW, "stale-menu", True)
+        self.require_channel()
+        for action in ("menu:more", "menu:chats", "menu:bonus"):
+            await self.tap(action)
+            self.assertIn("getChatMember", self.methods())
+            self.assertIn("hello:start", self.actions())
+            self.assertNotIn("history:0", self.actions())
+            self.assertNotIn("shop", self.actions())
 
     async def test_each_ad_opens_the_promised_private_action(self):
         self.require_channel()
@@ -326,7 +508,8 @@ class WelcomeRoutes(unittest.IsolatedAsyncioTestCase):
     async def test_forwarded_buttons_cannot_write_or_read_private_state(self):
         await self.say("/start chat")
         for chat in (-123, lifecycle.UID):
-            for action in ("hello:write", "hello:on", "hello:reason:later", "hello:pick:cute"):
+            for action in ("hello:write", "hello:on", "hello:reason:later", "hello:pick:cute",
+                           "hello:account", "menu:more", "menu:chats", "menu:bonus"):
                 with self.subTest(chat=chat, action=action):
                     self.assertIn("личном чате", await self.tap(action, chat=chat))
                     self.assertEqual(self.methods(), ["answerCallbackQuery"])
